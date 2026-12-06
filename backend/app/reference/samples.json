@@ -1,0 +1,79 @@
+[
+ {
+  "sample": "banana",
+  "food": "banana",
+  "status": "fresh",
+  "confidence": 94,
+  "hash": "f6fcf8c6ece1e2dc"
+ },
+ {
+  "sample": "banana-ripe",
+  "food": "banana",
+  "status": "soon",
+  "confidence": 89,
+  "hash": "b2e874183a96c5e2"
+ },
+ {
+  "sample": "banana-spoiled",
+  "food": "banana",
+  "status": "spoiled",
+  "confidence": 91,
+  "hash": "341e272763c9c986"
+ },
+ {
+  "sample": "tomato",
+  "food": "tomato",
+  "status": "soon",
+  "confidence": 88,
+  "hash": "d2522d6d6d5252d2"
+ },
+ {
+  "sample": "apple",
+  "food": "apple",
+  "status": "fresh",
+  "confidence": 93,
+  "hash": "8e0f6343170f0f0f"
+ },
+ {
+  "sample": "spinach",
+  "food": "spinach",
+  "status": "fresh",
+  "confidence": 90,
+  "hash": "5ac3b6b29bd3dbd7"
+ },
+ {
+  "sample": "carrot",
+  "food": "carrot",
+  "status": "fresh",
+  "confidence": 92,
+  "hash": "98d360016a983156"
+ },
+ {
+  "sample": "orange",
+  "food": "orange",
+  "status": "fresh",
+  "confidence": 95,
+  "hash": "502e2f5d4d5571cc"
+ },
+ {
+  "sample": "grapes",
+  "food": "grapes",
+  "status": "fresh",
+  "confidence": 87,
+  "hash": "1b0f1f3b071f1fd9"
+ },
+ {
+  "sample": "mango",
+  "food": "mango",
+  "status": "fresh",
+  "confidence": 91,
+  "hash": "004096332b03060e"
+ },
+ {
+  "sample": "guava",
+  "food": "guava",
+  "status": "fresh",
+  "confidence": 90,
+  "hash": "64006ce4e464e46c"
+ }
+]

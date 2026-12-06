@@ -1,0 +1,98 @@
+import { clearCache, del, get, patch, post } from "./client";
+import type {
+  FoodItem,
+  Health,
+  HomeData,
+  InteractionResult,
+  Medicine,
+  NutritionData,
+  Recipe,
+  Reminder,
+  ReportData,
+  Scan,
+  Settings,
+  User,
+} from "./types";
+
+export * from "./types";
+export { ApiError } from "./client";
+
+export const api = {
+  health: () => get<Health>("/health"),
+
+  auth: {
+    me: () => get<{ user: User }>("/auth/me"),
+    login: (email: string, password: string) => post<{ user: User }>("/auth/login", { email, password }),
+    signup: (form: FormData) => post<{ user: User }>("/auth/signup", form),
+    google: () => post<never>("/auth/google"),
+    logout: async () => {
+      clearCache();
+      return post<{ ok: true }>("/auth/logout");
+    },
+  },
+
+  profile: {
+    update: (body: { name?: string; settings?: Partial<Settings> }) => patch<{ user: User }>("/profile", body),
+  },
+
+  home: () => get<HomeData>("/home"),
+
+  scans: {
+    create: (photo: Blob, filename = "photo.jpg") => {
+      const fd = new FormData();
+      fd.append("photo", photo, filename);
+      return post<{ scan: Scan }>("/scans", fd);
+    },
+    get: (id: number | string) => get<{ scan: Scan }>(`/scans/${id}`),
+    list: () => get<{ scans: Scan[] }>("/scans"),
+    save: (id: number, quantity = 1) => post<{ item: FoodItem }>(`/scans/${id}/save`, { quantity }),
+    compost: (id: number) => post<{ ok: true }>(`/scans/${id}/compost`),
+  },
+
+  foods: {
+    list: (params: { status?: string; q?: string } = {}) => {
+      const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]);
+      return get<{ items: FoodItem[]; total: number }>(`/foods${qs.size ? `?${qs}` : ""}`);
+    },
+    get: (id: number | string) => get<{ item: FoodItem }>(`/foods/${id}`),
+    add: (food: string, quantity = 1) => post<{ item: FoodItem }>("/foods", { food, quantity }),
+    catalog: () => get<{ foods: { key: string; name: string; image: string }[] }>("/foods/catalog"),
+    eaten: (id: number) => post<{ item: FoodItem }>(`/foods/${id}/eaten`),
+    thrown: (id: number) => post<{ item: FoodItem }>(`/foods/${id}/thrown`),
+  },
+
+  medicines: {
+    list: () => get<{ medicines: Medicine[]; disclaimer: string }>("/medicines"),
+    add: (body: { name: string; dose?: string; schedule?: string }) => post<{ medicine: Medicine }>("/medicines", body),
+    addPhoto: (photo: Blob, name = "") => {
+      const fd = new FormData();
+      fd.append("photo", photo, "medicine.jpg");
+      if (name) fd.append("name", name);
+      return post<{ medicine: Medicine; read_by_ai: boolean; needs_name: boolean }>("/medicines", fd);
+    },
+    update: (id: number, body: Partial<Pick<Medicine, "name" | "dose" | "schedule">>) =>
+      patch<{ medicine: Medicine }>(`/medicines/${id}`, body),
+    remove: (id: number) => del<{ ok: true }>(`/medicines/${id}`),
+    suggest: (q: string) => get<{ suggestions: string[] }>(`/medicines/suggest?q=${encodeURIComponent(q)}`),
+  },
+
+  interactions: {
+    check: (body: { food?: string; scan_id?: number; medicine: string }) =>
+      post<{ result: InteractionResult; disclaimer: string }>("/interactions/check", body),
+  },
+
+  recipes: {
+    list: (filter: string) => get<{ recipes: Recipe[] }>(`/recipes?filter=${filter}`),
+    ai: () => post<{ recipes: Recipe[]; source: "gemini" | "fallback"; message?: string }>("/recipes/ai"),
+  },
+
+  nutrition: (nutrient: string) => get<NutritionData>(`/nutrition?n=${nutrient}`),
+
+  reminders: {
+    list: () => get<{ today: Reminder[]; earlier: Reminder[] }>("/reminders"),
+    act: (id: number, action: "eaten" | "thrown" | "snooze" | "dismiss") =>
+      post<{ reminder: Reminder }>(`/reminders/${id}/${action}`),
+  },
+
+  reports: (period: "week" | "month") => get<ReportData>(`/reports?period=${period}`),
+};

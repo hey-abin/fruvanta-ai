@@ -1,0 +1,4 @@
+# Only needed if you set MODEL_PATH to your trained EfficientNetB0 (.keras / .h5) model.
+# Use Python 3.11 or 3.12.
+-r requirements.txt
+tensorflow==2.15.*

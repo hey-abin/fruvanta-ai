@@ -1,0 +1,38 @@
+# Full system on one machine:  cp backend/.env.example backend/.env  (fill keys)  then  docker compose up --build
+# App: http://localhost:3000   API: http://localhost:5001/api/health
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: fruvanta
+      MYSQL_USER: fruvanta
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-fruvanta-dev-password}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-fruvanta-root-dev}
+    volumes: [dbdata:/var/lib/mysql]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 5s
+      retries: 20
+
+  backend:
+    build: ./backend
+    env_file: [./backend/.env]
+    environment:
+      DATABASE_URL: mysql+pymysql://fruvanta:${MYSQL_PASSWORD:-fruvanta-dev-password}@db:3306/fruvanta
+    volumes: [uploads:/app/uploads]
+    depends_on:
+      db: { condition: service_healthy }
+    ports: ["5001:5001"]
+
+  web:
+    build:
+      context: ./web
+      args: { BACKEND_URL: http://backend:5001 }
+    environment:
+      BACKEND_URL: http://backend:5001
+    depends_on: [backend]
+    ports: ["3000:3000"]
+
+volumes:
+  dbdata:
+  uploads:

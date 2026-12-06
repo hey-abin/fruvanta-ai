@@ -1,0 +1,103 @@
+# Fruvanta AI: AI-Based Food Management System
+
+Scan a fruit or vegetable, and Fruvanta AI tells you whether it is **fresh, use soon or spoiled**. It then:
+
+- tells you how to store it
+- reminds you before it goes bad
+- suggests recipes that use it up
+- shows which foods are rich in a given nutrient
+- warns about food–medicine mix-ups
+
+| Folder | What it is |
+|---|---|
+| `web/` | Next.js 16 (App Router) + TypeScript + Tailwind 4, lucide-react, Motion. Responsive UI from the Figma file. |
+| `backend/` | Flask 3 + SQLAlchemy REST API. Uses SQLite by default and MySQL 8 through `DATABASE_URL`. |
+| `render.yaml` | Render Blueprint for the API. |
+| `docker-compose.yml` | Runs the whole system (MySQL + API + web) on one machine. |
+
+## Run locally
+
+```bash
+# 1) API (Python 3.12)
+cd backend
+python3.12 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+cp .env.example .env              # optional: add keys
+.venv/bin/python wsgi.py          # http://127.0.0.1:5001/api/health
+
+# 2) Web (Node 20+)
+cd web
+npm install
+npm run dev                       # http://localhost:3000
+```
+
+Demo login: **diya@mail.com / fruvanta123**. The demo family has 8 foods, 3 medicines, reminders and 4 weeks of history. To skip it, set `SEED_DEMO=false`.
+
+Checks:
+
+```bash
+cd web && npm run lint && npx tsc --noEmit && npm run build
+cd backend && .venv/bin/python -m pytest -q
+```
+
+## AI providers and keys
+
+Everything is optional. Without keys, the app runs in a clearly labelled **demo mode**.
+
+| Env var (backend) | Used for | Without it |
+|---|---|---|
+| `MODEL_PATH`, `MODEL_LABELS` | Your trained EfficientNetB0 (`.keras` / `.h5`), with a real **Grad-CAM** heat map. Install `requirements-ml.txt` first. | next provider |
+| `HF_TOKEN`, `HF_MODEL_ID` | Hugging Face Inference API, for any image-classification model whose labels name a fruit and fresh/rotten (e.g. `freshbanana`, `rottenapples`, `banana_spoiled`). | demo mode |
+| `GEMINI_API_KEY` (`GEMINI_MODEL`) | "New ideas from AI" recipes, and reading medicine names from photos | built-in recipe list; the user types the medicine name |
+| `SECRET_KEY` | Session cookies. **Set this in production.** | dev default |
+| `DATABASE_URL` | e.g. `mysql+pymysql://user:pass@host:3306/fruvanta` | SQLite file |
+
+**Demo mode details:**
+
+- It recognises the bundled sample photos from their fingerprints, so the whole flow can be shown.
+- Any other photo gets a rough colour guess.
+- Every demo result is marked "Demo mode … sample result" on the Result screen.
+- Profile → Help & about shows which provider is active.
+
+The food–medicine check is a **rule-based** table, summarised from MedlinePlus and FDA pages. Examples:
+
+- grapefruit with statins, felodipine or nifedipine
+- spinach with warfarin
+- potassium-rich foods with spironolactone or ACE inhibitors
+- fruit juice with fexofenadine
+
+It is general information, not medical advice.
+
+## Deploy
+
+**API on Render:**
+
+1. Push this repo to GitHub.
+2. In Render, choose **New → Blueprint** and pick the repo. Render reads `render.yaml`.
+3. Fill in `HF_TOKEN`, `HF_MODEL_ID` and `GEMINI_API_KEY` when Render asks.
+
+The free plan has no persistent disk. The SQLite data and uploads reset on every deploy; the demo data comes back automatically. For lasting data, set `DATABASE_URL` to a MySQL or Postgres database.
+
+**Web on Vercel:**
+
+1. Choose **Add New → Project** and import the repo.
+2. Set **Root Directory** to `web`.
+3. Set the env var `BACKEND_URL=https://<your-render-service>.onrender.com`.
+
+The browser only talks to `/api/*` on the Vercel domain, and Next.js forwards those calls to Render. Because of that, the session cookie stays first-party and no CORS is needed.
+
+**Everything with Docker:**
+
+```bash
+cp backend/.env.example backend/.env
+docker compose up --build
+```
+
+## Design and credits
+
+The UI follows the Figma file *Fruvanta AI*: 24 mobile and 24 desktop frames, with design tokens as CSS variables.
+
+- Brands: Garden, Berry and Ocean. Change them in Profile → Colour theme.
+- Themes: light and dark.
+- Text size: Normal and Large.
+
+Photos come from Wikimedia Commons. See `web/public/images/CREDITS.md`.

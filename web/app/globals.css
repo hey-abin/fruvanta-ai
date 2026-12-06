@@ -1,0 +1,261 @@
+@import "tailwindcss";
+
+/* Dark mode follows the data-theme attribute (set from Profile), not the OS. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* ------------------------------------------------------------------ tokens
+   Names follow the Figma variables (brand/*, bg/*, text/*, border/*, status/*).
+   Brand: garden (default) | berry | ocean.  Theme: light | dark.
+   Status colours never change with the brand. */
+:root,
+[data-brand="garden"] {
+  --brand-primary: #15803d;
+  --brand-primary-hover: #166534;
+  --brand-primary-soft: #dcfce7;
+  --brand-on-primary: #ffffff;
+  --brand-accent: #f97316;
+  --brand-accent-soft: #ffedd5;
+  --brand-primary-text: #15803d; /* primary used as text on cards */
+}
+[data-brand="berry"] {
+  --brand-primary: #7c3aed;
+  --brand-primary-hover: #6d28d9;
+  --brand-primary-soft: #ede9fe;
+  --brand-on-primary: #ffffff;
+  --brand-accent: #ec4899;
+  --brand-accent-soft: #fce7f3;
+  --brand-primary-text: #7c3aed;
+}
+[data-brand="ocean"] {
+  --brand-primary: #0f766e;
+  --brand-primary-hover: #115e59;
+  --brand-primary-soft: #ccfbf1;
+  --brand-on-primary: #ffffff;
+  --brand-accent: #fb7185;
+  --brand-accent-soft: #ffe4e6;
+  --brand-primary-text: #0f766e;
+}
+
+:root,
+[data-theme="light"] {
+  --bg-page: #fafaf7;
+  --bg-card: #ffffff;
+  --bg-subtle: #f1f4f0;
+  --text-main: #1c2421;
+  --text-muted: #5b6660;
+  --border-default: #e4e7e3;
+  --status-fresh: #16a34a;
+  --status-fresh-text: #15803d;
+  --status-fresh-soft: #dcfce7;
+  --status-soon: #d97706;
+  --status-soon-text: #b45309;
+  --status-soon-soft: #fef3c7;
+  --status-spoiled: #dc2626;
+  --status-spoiled-text: #b91c1c;
+  --status-spoiled-soft: #fee2e2;
+  --status-info: #2563eb;
+  --status-info-text: #1d4ed8;
+  --status-info-soft: #dbeafe;
+  --toast-bg: #1c2421;
+  --toast-text: #ffffff;
+  --shadow-card: 0 4px 16px rgba(0, 0, 0, 0.08);
+  color-scheme: light;
+}
+[data-theme="dark"] {
+  --bg-page: #0f1412;
+  --bg-card: #1a211e;
+  --bg-subtle: #222b27;
+  --text-main: #f1f5f2;
+  --text-muted: #a3ada7;
+  --border-default: #2c3531;
+  --status-fresh: #4ade80;
+  --status-fresh-text: #4ade80;
+  --status-fresh-soft: #123d24;
+  --status-soon: #fbbf24;
+  --status-soon-text: #fbbf24;
+  --status-soon-soft: #3d2e0a;
+  --status-spoiled: #f87171;
+  --status-spoiled-text: #f87171;
+  --status-spoiled-soft: #451a1a;
+  --status-info: #60a5fa;
+  --status-info-text: #60a5fa;
+  --status-info-soft: #172554;
+  --toast-bg: #f1f5f2;
+  --toast-text: #1c2421;
+  --shadow-card: 0 4px 16px rgba(0, 0, 0, 0.4);
+  color-scheme: dark;
+}
+/* Dark-mode brand tints (not in Figma: derived so text keeps 4.5:1 on dark cards) */
+[data-theme="dark"][data-brand="garden"],
+[data-theme="dark"]:not([data-brand]) {
+  --brand-primary-soft: #123d24;
+  --brand-accent-soft: #3b2410;
+  --brand-primary-text: #4ade80;
+}
+[data-theme="dark"][data-brand="berry"] {
+  --brand-primary-soft: #2e1a5c;
+  --brand-accent-soft: #4a1832;
+  --brand-primary-text: #c4b5fd;
+}
+[data-theme="dark"][data-brand="ocean"] {
+  --brand-primary-soft: #0d3d3a;
+  --brand-accent-soft: #4a1a24;
+  --brand-primary-text: #5eead4;
+}
+
+@theme inline {
+  --color-primary: var(--brand-primary);
+  --color-primary-hover: var(--brand-primary-hover);
+  --color-primary-soft: var(--brand-primary-soft);
+  --color-primary-text: var(--brand-primary-text);
+  --color-on-primary: var(--brand-on-primary);
+  --color-accent: var(--brand-accent);
+  --color-accent-soft: var(--brand-accent-soft);
+  --color-page: var(--bg-page);
+  --color-card: var(--bg-card);
+  --color-subtle: var(--bg-subtle);
+  --color-main: var(--text-main);
+  --color-muted: var(--text-muted);
+  --color-line: var(--border-default);
+  --color-fresh: var(--status-fresh);
+  --color-fresh-text: var(--status-fresh-text);
+  --color-fresh-soft: var(--status-fresh-soft);
+  --color-soon: var(--status-soon);
+  --color-soon-text: var(--status-soon-text);
+  --color-soon-soft: var(--status-soon-soft);
+  --color-spoiled: var(--status-spoiled);
+  --color-spoiled-text: var(--status-spoiled-text);
+  --color-spoiled-soft: var(--status-spoiled-soft);
+  --color-info: var(--status-info);
+  --color-info-text: var(--status-info-text);
+  --color-info-soft: var(--status-info-soft);
+  --color-toast: var(--toast-bg);
+  --color-on-toast: var(--toast-text);
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-poppins), var(--font-inter), ui-sans-serif, sans-serif;
+
+  --radius-card: 16px;
+  --radius-button: 12px;
+  --radius-chip: 999px;
+  --shadow-card: var(--shadow-card);
+}
+
+@theme {
+  /* type scale (Figma text styles) */
+  --text-display: 2.5rem;
+  --text-display--line-height: 3rem;
+  --text-h1: 2rem;
+  --text-h1--line-height: 2.5rem;
+  --text-h2: 1.5rem;
+  --text-h2--line-height: 2rem;
+  --text-h3: 1.25rem;
+  --text-h3--line-height: 1.75rem;
+  --text-body: 1rem;
+  --text-body--line-height: 1.5rem;
+  --text-body-lg: 1.125rem;
+  --text-body-lg--line-height: 1.75rem;
+  --text-small: 0.875rem;
+  --text-small--line-height: 1.25rem;
+  --text-xsmall: 0.8125rem;
+  --text-xsmall--line-height: 1.125rem;
+  --breakpoint-md: 48rem; /* 768 */
+  --breakpoint-lg: 64rem; /* 1024 */
+}
+
+/* "Large" text size from Profile scales every rem-based size */
+html[data-text="large"] {
+  font-size: 112.5%;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  background: var(--bg-page);
+  color: var(--text-main);
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  line-height: 1.5rem;
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+@media (min-width: 64rem) {
+  /* Body 18/28 on desktop */
+  body {
+    font-size: 1.125rem;
+    line-height: 1.75rem;
+  }
+}
+
+h1, h2, h3, .font-heading {
+  font-family: var(--font-heading);
+}
+
+/* visible focus ring everywhere */
+:focus-visible {
+  outline: 3px solid var(--brand-primary);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+.card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-default);
+  border-radius: 16px;
+  box-shadow: var(--shadow-card);
+}
+
+/* bottom nav safe area */
+.pb-safe {
+  padding-bottom: max(env(safe-area-inset-bottom), 0px);
+}
+
+/* scan line + skeleton */
+@keyframes scanline {
+  0% { top: 6%; }
+  50% { top: 90%; }
+  100% { top: 6%; }
+}
+.scan-line {
+  animation: scanline 2.2s ease-in-out infinite;
+}
+@keyframes shimmer {
+  100% { transform: translateX(100%); }
+}
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background: var(--bg-subtle);
+  border-radius: 12px;
+}
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+  animation: shimmer 1.4s infinite;
+}
+[data-theme="dark"] .skeleton::after {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.06), transparent);
+}
+@keyframes ring-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--brand-accent) 55%, transparent); }
+  70% { box-shadow: 0 0 0 14px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+.ring-pulse {
+  animation: ring-pulse 2.4s ease-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }

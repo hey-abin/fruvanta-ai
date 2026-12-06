@@ -1,0 +1,13 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# project documents and design exports are kept out of the code repo
+First_Review/
+figma_export/
+
+.DS_Store
+node_modules/
+.next/
+__pycache__/
