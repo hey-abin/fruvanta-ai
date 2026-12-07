@@ -32,8 +32,25 @@ def create_app(overrides=None):
 
     with app.app_context():
         db.create_all()
+        _add_missing_columns()
         if app.config.get("SEED_DEMO"):
             from .seed import seed_demo
             seed_demo()
 
     return app
+
+
+def _add_missing_columns():
+    """Tiny migration step: add columns introduced after a database was first created."""
+    from sqlalchemy import inspect, text
+
+    wanted = {"scan": {"items": "JSON", "note": "VARCHAR(200)"}}
+    insp = inspect(db.engine)
+    for table, cols in wanted.items():
+        if not insp.has_table(table):
+            continue
+        have = {c["name"] for c in insp.get_columns(table)}
+        for col, kind in cols.items():
+            if col not in have:
+                with db.engine.begin() as conn:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {kind}"))

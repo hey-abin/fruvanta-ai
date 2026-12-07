@@ -8,3 +8,5 @@ python-dotenv==1.2.4
 gunicorn==27.0.1
 PyMySQL==1.2.4
 cryptography
+onnxruntime==1.32.0
+psycopg[binary]==3.2.10

@@ -7,7 +7,7 @@ services:
     plan: free
     rootDir: backend
     buildCommand: pip install -r requirements.txt
-    startCommand: gunicorn -w 2 --preload -b 0.0.0.0:$PORT --timeout 90 wsgi:app
+    startCommand: gunicorn -w 1 -k gthread --threads 4 --preload -b 0.0.0.0:$PORT --timeout 90 wsgi:app
     healthCheckPath: /api/health
     envVars:
       - key: PYTHON_VERSION
@@ -18,11 +18,13 @@ services:
         value: "true"
       - key: SEED_DEMO
         value: "true"
-      - key: HF_TOKEN
+      - key: DATABASE_URL
         sync: false
-      - key: HF_MODEL_ID
+      - key: HF_TOKEN
         sync: false
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_MODEL
-        value: gemini-2.5-flash
+        value: gemini-3.5-flash-lite
+      - key: GOOGLE_CLIENT_ID
+        sync: false

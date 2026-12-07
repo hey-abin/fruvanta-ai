@@ -18,6 +18,8 @@ All photos come from Wikimedia Commons under free licences, the same set as the 
 | pancakes.jpg | Banana on pancake.jpg | Brandon Martin-Anderson | CC BY-SA 2.0 | https://commons.wikimedia.org/wiki/File:Banana_on_pancake.jpg |
 | salad.jpg | A bowl of fruits salad.jpg | Halima Waziri | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:A_bowl_of_fruits_salad.jpg |
 | basket.jpg | A basket of fruits.jpg | Suyash Dwivedi | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:A_basket_of_fruits.jpg |
+| auth-login.jpg | Fresh fruit smoothie preparation with assorted fruits on a table.jpg | Shixart1985 | CC BY 2.0 | https://commons.wikimedia.org/wiki/File:Fresh_fruit_smoothie_preparation_with_assorted_fruits_on_a_table.jpg |
+| auth-signup.jpg | Freshly squeezed orange juice with assorted fruits on kitchen counter.jpg | Shixart1985 | CC BY 2.0 | https://commons.wikimedia.org/wiki/File:Freshly_squeezed_orange_juice_with_assorted_fruits_on_kitchen_counter.jpg |
 | mango.jpg | Mango on white.jpg | Rhododendrites | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Mango_on_white.jpg |
 | guava.jpg | Goiaba vermelha.jpg | Rodrigo.Argenton | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Goiaba_vermelha.jpg |
 | med-metformin.jpg | Anterone (cyproterone acetate) tablets in Australia, with three blister packs.jpg | BlankEclair | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Anterone_(cyproterone_acetate)_tablets_in_Australia,_with_three_blister_packs.jpg |

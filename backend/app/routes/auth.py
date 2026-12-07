@@ -1,5 +1,7 @@
 import re
+import secrets
 
+import requests
 from flask import Blueprint, abort, current_app, g, jsonify, request, send_from_directory, session
 
 from ..models import DEFAULT_SETTINGS, Medicine, User, db
@@ -13,7 +15,9 @@ EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 @bp.get("/health")
 def health():
-    return jsonify(ok=True, providers=provider_status(current_app.config))
+    cfg = current_app.config
+    # the Google client ID is public by design (it is shown to every visitor's browser)
+    return jsonify(ok=True, providers=provider_status(cfg), google_client_id=cfg.get("GOOGLE_CLIENT_ID") or None)
 
 
 @bp.post("/auth/signup")
@@ -70,9 +74,48 @@ def login():
     return jsonify(user=user.to_dict())
 
 
+GOOGLE_ISSUERS = {"accounts.google.com", "https://accounts.google.com"}
+
+
+def verify_google_credential(credential: str, client_id: str) -> dict:
+    """Check a Google Identity Services ID token with Google and return its claims."""
+    try:
+        r = requests.get("https://oauth2.googleapis.com/tokeninfo", params={"id_token": credential}, timeout=10)
+    except requests.RequestException:
+        abort(502, "Could not reach Google. Please try again.")
+    if r.status_code != 200:
+        abort(401, "Google sign-in failed. Please try again.")
+    info = r.json()
+    if info.get("aud") != client_id or info.get("iss") not in GOOGLE_ISSUERS:
+        abort(401, "Google sign-in failed. Please try again.")
+    if str(info.get("email_verified")).lower() != "true" or not info.get("email"):
+        abort(401, "Your Google email is not verified.")
+    return info
+
+
 @bp.post("/auth/google")
 def google():
-    abort(501, "Google sign-in is not set up yet. Please use email and password.")
+    client_id = current_app.config.get("GOOGLE_CLIENT_ID")
+    if not client_id:
+        abort(501, "Google sign-in is not set up yet. Please use email and password.")
+    credential = (request.get_json(silent=True) or {}).get("credential") or ""
+    if not credential:
+        abort(400, "Missing Google sign-in details.")
+    info = verify_google_credential(credential, client_id)
+    email = info["email"].strip().lower()
+    user = User.query.filter_by(email=email).first()
+    created = False
+    if not user:
+        name = (info.get("name") or email.split("@")[0]).strip()[:120]
+        user = User(name=name, email=email, settings=dict(DEFAULT_SETTINGS))
+        user.set_password(secrets.token_urlsafe(32))  # unusable password: this account signs in with Google
+        db.session.add(user)
+        db.session.commit()
+        created = True
+    session.clear()
+    session["uid"] = user.id
+    session.permanent = True
+    return jsonify(user=user.to_dict(), created=created), 201 if created else 200
 
 
 @bp.post("/auth/logout")

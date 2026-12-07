@@ -24,7 +24,7 @@ export const api = {
     me: () => get<{ user: User }>("/auth/me"),
     login: (email: string, password: string) => post<{ user: User }>("/auth/login", { email, password }),
     signup: (form: FormData) => post<{ user: User }>("/auth/signup", form),
-    google: () => post<never>("/auth/google"),
+    google: (credential: string) => post<{ user: User; created: boolean }>("/auth/google", { credential }),
     logout: async () => {
       clearCache();
       return post<{ ok: true }>("/auth/logout");
@@ -45,8 +45,10 @@ export const api = {
     },
     get: (id: number | string) => get<{ scan: Scan }>(`/scans/${id}`),
     list: () => get<{ scans: Scan[] }>("/scans"),
-    save: (id: number, quantity = 1) => post<{ item: FoodItem }>(`/scans/${id}/save`, { quantity }),
-    compost: (id: number) => post<{ ok: true }>(`/scans/${id}/compost`),
+    save: (id: number, item = 0, quantity = 1) => post<{ item: FoodItem }>(`/scans/${id}/save`, { item, quantity }),
+    saveAll: (id: number) => post<{ items: FoodItem[]; count: number }>(`/scans/${id}/save`, { all: true }),
+    compost: (id: number, item = 0) => post<{ ok: true; count: number }>(`/scans/${id}/compost`, { item }),
+    compostAll: (id: number) => post<{ ok: true; count: number }>(`/scans/${id}/compost`, { all: true }),
   },
 
   foods: {

@@ -12,7 +12,8 @@ IMAGES = Path(__file__).resolve().parents[2] / "web" / "public" / "images"
 @pytest.fixture()
 def client(tmp_path):
     app = create_app({"SQLALCHEMY_DATABASE_URI": f"sqlite:///{tmp_path/'t.db'}", "UPLOAD_DIR": tmp_path / "up",
-                      "TESTING": True, "HF_TOKEN": "", "MODEL_PATH": "", "GEMINI_API_KEY": ""})
+                      "TESTING": True, "HF_TOKEN": "", "MODEL_PATH": "", "GEMINI_API_KEY": "",
+                      "ONNX_MODEL_PATH": "off", "VISION_FALLBACK_KEY": ""})
     c = app.test_client()
     assert c.post("/api/auth/login", json={"email": "diya@mail.com", "password": "fruvanta123"}).status_code == 200
     return c
@@ -102,3 +103,132 @@ def test_reminder_actions(client):
     r = today[0]
     assert client.post(f"/api/reminders/{r['id']}/snooze").status_code == 200
     assert all(x["id"] != r["id"] for x in client.get("/api/reminders").json["today"])
+
+
+def test_google_sign_in(tmp_path, monkeypatch):
+    from app.routes import auth
+
+    app = create_app({"SQLALCHEMY_DATABASE_URI": f"sqlite:///{tmp_path/'g.db'}", "UPLOAD_DIR": tmp_path / "up",
+                      "TESTING": True, "SEED_DEMO": False, "GOOGLE_CLIENT_ID": "cid.apps.googleusercontent.com"})
+    c = app.test_client()
+    assert c.get("/api/health").get_json()["google_client_id"] == "cid.apps.googleusercontent.com"
+
+    class Resp:
+        def __init__(self, code, body):
+            self.status_code, self._b = code, body
+
+        def json(self):
+            return self._b
+
+    claims = {"aud": "cid.apps.googleusercontent.com", "iss": "https://accounts.google.com",
+              "email": "Ravi@Example.com", "email_verified": "true", "name": "Ravi K"}
+    monkeypatch.setattr(auth.requests, "get", lambda *a, **k: Resp(200, claims))
+    r = c.post("/api/auth/google", json={"credential": "tok"})
+    assert r.status_code == 201 and r.get_json()["user"]["email"] == "ravi@example.com"
+    assert c.get("/api/auth/me").status_code == 200
+    assert c.post("/api/auth/google", json={"credential": "tok"}).status_code == 200  # same user logs in again
+
+    monkeypatch.setattr(auth.requests, "get", lambda *a, **k: Resp(200, {**claims, "aud": "someone-else"}))
+    assert c.post("/api/auth/google", json={"credential": "tok"}).status_code == 401
+    monkeypatch.setattr(auth.requests, "get", lambda *a, **k: Resp(400, {"error": "invalid_token"}))
+    assert c.post("/api/auth/google", json={"credential": "bad"}).status_code == 401
+
+
+def test_google_hidden_when_not_configured(tmp_path):
+    app = create_app({"SQLALCHEMY_DATABASE_URI": f"sqlite:///{tmp_path/'h.db'}", "SEED_DEMO": False, "GOOGLE_CLIENT_ID": ""})
+    c = app.test_client()
+    assert c.get("/api/health").get_json()["google_client_id"] is None
+    assert c.post("/api/auth/google", json={"credential": "x"}).status_code == 501
+
+
+def test_multi_item_scan(client, monkeypatch):
+    from app.services import gemini
+
+    found = {"is_food": True, "source": "gemini", "items": [
+        {"food": "banana", "label": "banana", "status": "fresh", "confidence": 92, "box": (0.05, 0.1, 0.3, 0.6)},
+        {"food": "apple", "label": "apple", "status": "spoiled", "confidence": 88, "box": (0.4, 0.1, 0.6, 0.5)},
+        {"food": None, "label": "potato", "status": "fresh", "confidence": 80, "box": (0.7, 0.1, 0.95, 0.5)},
+        {"food": "orange", "label": "orange", "status": "soon", "confidence": 75, "box": (0.4, 0.6, 0.6, 0.9)},
+    ]}
+    monkeypatch.setattr(gemini, "detect_foods", lambda *a, **k: found)
+    r = upload(client, "basket.jpg")
+    assert r.status_code == 201
+    scan = r.get_json()["scan"]
+    assert scan["name"] == "4 items" and scan["status"] == "spoiled" and scan["provider"] == "gemini"
+    names = [(it["name"], it["status"], it["tracked"]) for it in scan["items"]]
+    assert ("potato", "fresh", False) in names and len(names) == 4
+    assert scan["heatmap"]
+    sid = scan["id"]
+    spoiled = next(it["index"] for it in scan["items"] if it["status"] == "spoiled")
+    potato = next(it["index"] for it in scan["items"] if not it["tracked"])
+    assert client.post(f"/api/scans/{sid}/save", json={"item": spoiled}).status_code == 400
+    assert client.post(f"/api/scans/{sid}/save", json={"item": potato}).status_code == 400
+    r = client.post(f"/api/scans/{sid}/save", json={"all": True})
+    assert r.status_code == 200 and r.get_json()["count"] == 2
+    assert client.post(f"/api/scans/{sid}/compost", json={"all": True}).get_json()["count"] == 1
+    scan = client.get(f"/api/scans/{sid}").get_json()["scan"]
+    assert scan["outcome"] == "saved" and all(it["outcome"] for it in scan["items"] if it["tracked"])
+
+
+def test_not_food_from_ai(client, monkeypatch):
+    from app.services import gemini
+
+    monkeypatch.setattr(gemini, "detect_foods", lambda *a, **k: {"is_food": False, "items": [], "source": "gemini"})
+    assert upload(client, "med-paracetamol.jpg").status_code == 422
+
+
+def test_ai_fallback_chain(monkeypatch):
+    """Gemini models are tried in order, then the secondary model; failing providers are paused."""
+    from app.services import gemini
+
+    gemini._down.clear()
+    calls = []
+
+    class Resp:
+        def __init__(self, code, body):
+            self.status_code, self._b = code, body
+
+        def json(self):
+            return self._b
+
+    def fake_post(url, **kw):
+        calls.append(url)
+        if "generativelanguage" in url:
+            return Resp(429 if "lite" in url else 503, {})
+        return Resp(200, {"choices": [{"message": {"content": "```json\n{\"ok\": true}\n```"}}]})
+
+    monkeypatch.setattr(gemini.requests, "post", fake_post)
+    cfg = {"GEMINI_API_KEY": "k", "GEMINI_MODEL": "gemini-3.5-flash-lite", "GEMINI_FALLBACK_MODELS": "gemini-3.5-flash",
+           "HF_TOKEN": "hf"}
+    assert gemini._call(cfg, [{"text": "hi"}], with_source=True) == ({"ok": True}, "secondary")
+    assert len(calls) == 3
+    calls.clear()
+    assert gemini._call(cfg, [{"text": "hi"}]) == {"ok": True}
+    assert len(calls) == 1  # both Gemini models are paused after failing
+    gemini._down.clear()
+
+
+def test_model_only_when_ai_down(tmp_path, monkeypatch):
+    from app.services import freshness, gemini
+
+    if not freshness.onnx_available({}):
+        pytest.skip("models/freshness.onnx not present")
+    monkeypatch.setattr(gemini, "detect_foods", lambda *a, **k: None)
+    with open(IMAGES / "apple.jpg", "rb") as f:
+        img = Image.open(f).convert("RGB")
+    r = freshness.predict(img, {"GEMINI_API_KEY": "x", "DETECTOR_MODEL_PATH": "off"})
+    assert r["provider"] == "model" and r["items"][0]["food"] == "apple" and r["note"]
+
+
+def test_offline_multi_item_when_all_ai_down(monkeypatch):
+    """No Gemini, no secondary: the Hugging Face detector + freshness model still find several items."""
+    from app.services import detector, freshness, gemini
+
+    if not (freshness.onnx_available({}) and detector.available({})):
+        pytest.skip("models/*.onnx not present")
+    monkeypatch.setattr(gemini, "detect_foods", lambda *a, **k: None)
+    img = Image.open(IMAGES / "basket.jpg").convert("RGB")
+    r = freshness.predict(img, {"GEMINI_API_KEY": "x"})
+    assert r["provider"] == "detector+model" and r["note"]
+    assert len(r["items"]) >= 3 and any(it["food"] == "apple" for it in r["items"])
+    assert all(it["box"] for it in r["items"])

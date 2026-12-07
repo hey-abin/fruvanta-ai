@@ -1,9 +1,16 @@
 """Recognition + Freshness agents.
 
 Provider chain (first one that is configured and works wins):
-  1. local   – Keras EfficientNetB0 at MODEL_PATH, with real Grad-CAM heatmap
-  2. huggingface – HF Inference API (HF_TOKEN + HF_MODEL_ID); heatmap is an approximate saliency map
-  3. demo    – colour heuristic so the app works end to end without any key. Clearly labelled "demo".
+  1. local   – your own Keras EfficientNetB0 at MODEL_PATH, with real Grad-CAM heatmap
+  2b. detector + model – when no online AI answers: a Hugging Face YOLO detector (models/detector.onnx) finds
+     each item, the freshness model rates it. Fully offline, no key.
+  2. model (+ gemini) – the Hugging Face model hafeezaismail/fruit-freshness-convnext, converted to ONNX
+     (models/freshness.onnx, runs on CPU with onnxruntime). Heat map = occlusion map from the model itself.
+     When GEMINI_API_KEY is set, Gemini vision runs in parallel to (a) reject photos that are not food,
+     (b) name foods the model was not trained on (tomato, spinach, carrot, mango) and (c) catch "use soon".
+  3. gemini  – Gemini vision alone (no ONNX model file)
+  4. huggingface – HF Inference API (HF_TOKEN + HF_MODEL_ID), for models Hugging Face hosts
+  5. demo    – colour heuristic so the app works end to end without any key. Clearly labelled "demo".
 
 Every provider returns: {food, status, confidence, heatmap(PIL.Image|None), provider}
 food is None when nothing was recognised.
@@ -220,6 +227,153 @@ def hf_predict(img: Image.Image, token: str, model_id: str):
             "heatmap": saliency_heatmap(img), "provider": "huggingface"}
 
 
+# ------------------------------------------------------------------ ONNX model (converted from Hugging Face)
+MODELS_DIR = Path(__file__).resolve().parent.parent.parent / "models"
+_onnx = {"session": None, "meta": None, "path": None}
+
+
+def _onnx_load(cfg):
+    setting = cfg.get("ONNX_MODEL_PATH") or ""
+    if setting.lower() == "off":
+        return None
+    path = Path(setting or MODELS_DIR / "freshness.onnx")
+    if _onnx["path"] == str(path):
+        return _onnx["session"]
+    _onnx.update(path=str(path), session=None, meta=None)
+    meta = path.with_suffix(".json")
+    if not path.exists() or not meta.exists():
+        return None
+    try:
+        import onnxruntime as ort  # optional dependency
+
+        opts = ort.SessionOptions()
+        opts.intra_op_num_threads = 2
+        _onnx["session"] = ort.InferenceSession(str(path), opts, providers=["CPUExecutionProvider"])
+        _onnx["meta"] = json.loads(meta.read_text())
+    except Exception as e:  # pragma: no cover
+        log.warning("Could not load ONNX model: %s", e)
+    return _onnx["session"]
+
+
+def onnx_available(cfg) -> bool:
+    return _onnx_load(cfg) is not None
+
+
+def _onnx_input(img: Image.Image, meta) -> np.ndarray:
+    """ConvNeXt preprocessing: resize shortest edge to size/crop_pct (bicubic), centre crop, normalise."""
+    size = int(meta.get("size", 224))
+    short = int(size / meta.get("crop_pct", 0.875))
+    im = img.convert("RGB")
+    w, h = im.size
+    scale = short / min(w, h)
+    im = im.resize((max(size, round(w * scale)), max(size, round(h * scale))), Image.BICUBIC)
+    w, h = im.size
+    left, top = (w - size) // 2, (h - size) // 2
+    im = im.crop((left, top, left + size, top + size))
+    arr = np.asarray(im, dtype=np.float32) / 255
+    arr = (arr - np.array(meta["mean"], np.float32)) / np.array(meta["std"], np.float32)
+    return arr.transpose(2, 0, 1)[None]
+
+
+def _onnx_run(x: np.ndarray) -> np.ndarray:
+    sess = _onnx["session"]
+    return sess.run(None, {sess.get_inputs()[0].name: x.astype(np.float32)})[0]
+
+
+def _model_foods(meta):
+    out = {}
+    for i, label in enumerate(meta["labels"]):
+        food, status = parse_label(label)
+        if food:
+            out.setdefault(food, {})[status] = i
+    return out
+
+
+def onnx_predict(img: Image.Image, cfg):
+    """Returns {food, status, confidence, p_rotten, probs} from the converted Hugging Face model, or None."""
+    if not _onnx_load(cfg):
+        return None
+    meta = _onnx["meta"]
+    x = _onnx_input(img, meta)
+    probs = _onnx_run(x)[0]
+    foods = _model_foods(meta)
+    # score each fruit by fresh+rotten probability
+    best, best_mass = None, 0.0
+    for food, idx in foods.items():
+        mass = float(sum(probs[i] for i in idx.values()))
+        if mass > best_mass:
+            best, best_mass = food, mass
+    if best is None:
+        return None
+    idx = foods[best]
+    p_rot = float(probs[idx["spoiled"]]) / max(best_mass, 1e-6) if "spoiled" in idx else 0.0
+    status = "spoiled" if p_rot >= 0.6 else ("soon" if p_rot >= 0.25 else "fresh")
+    conf = best_mass * (p_rot if status == "spoiled" else 1 - p_rot if status == "fresh" else 0.75)
+    target = idx["spoiled"] if status == "spoiled" else idx.get("fresh", idx.get("spoiled"))
+    per_food = {}
+    for food, ix in foods.items():
+        mass = float(sum(probs[i] for i in ix.values()))
+        per_food[food] = {"mass": mass, "p_rot": float(probs[ix["spoiled"]]) / max(mass, 1e-6) if "spoiled" in ix else 0.0}
+    return {"food": best, "status": status, "confidence": float(conf * 100), "p_rotten": p_rot, "foods": per_food,
+            "x": x, "target": target, "top_label": meta["labels"][int(np.argmax(probs))], "top_p": float(probs.max())}
+
+
+def _status_from(p_rot):
+    return "spoiled" if p_rot >= 0.6 else ("soon" if p_rot >= 0.25 else "fresh")
+
+
+def local_multi(img: Image.Image, cfg):
+    """No online AI: the Hugging Face detector finds each item, the freshness model rates each one."""
+    from . import detector
+
+    found = detector.detect(img, cfg)
+    if not found:
+        return None
+    items = []
+    for d in found:
+        m = onnx_predict(_crop(img, d["box"]), cfg)
+        food, score = d["food"], d["score"]
+        if m:
+            best = max(m["foods"].items(), key=lambda kv: kv[1]["mass"])
+            # the freshness model also knows fruit types: let it correct an unsure or untracked detector label
+            if best[0] in FOODS and best[1]["mass"] >= 0.5 and (food is None or (score < 0.6 and best[0] != food)):
+                food, score = best[0], max(score, best[1]["mass"])
+        item = {"food": food, "label": FOODS[food]["name"] if food in FOODS else d["label"], "status": "fresh",
+                "confidence": score * 100, "box": d["box"], "model_agrees": None}
+        if food in FOODS and m and food in m["foods"]:
+            p_rot = m["foods"][food]["p_rot"]
+            item["status"] = _status_from(p_rot)
+            certainty = abs(p_rot - 0.5) * 2  # 0 = coin flip, 1 = certain
+            item["confidence"] = 100 * score * (0.6 + 0.4 * certainty)
+        items.append(item)
+    if not any(it["food"] in FOODS for it in items):
+        return None
+    return _order(items)
+
+
+def occlusion_heatmap(img: Image.Image, x: np.ndarray, target: int, grid=7) -> Image.Image:
+    """'Where the AI looked': grey out each cell of a grid and measure how much the model's answer drops."""
+    _, _, H, W = x.shape
+    ch, cw = H // grid, W // grid
+    batch = np.repeat(x, grid * grid, axis=0)
+    for k in range(grid * grid):
+        r, c = divmod(k, grid)
+        batch[k, :, r * ch:(r + 1) * ch + (H % grid if r == grid - 1 else 0),
+              c * cw:(c + 1) * cw + (W % grid if c == grid - 1 else 0)] = 0.0  # 0 = mean colour after normalising
+    base = float(_onnx_run(x)[0][target])
+    drops = np.empty(grid * grid, np.float32)
+    for s in range(0, grid * grid, 16):
+        drops[s:s + 16] = base - _onnx_run(batch[s:s + 16])[:, target]
+    cam = np.clip(drops.reshape(grid, grid), 0, None)
+    if cam.max() <= 1e-4:  # the model is equally sure everywhere: fall back to the colour saliency map
+        return saliency_heatmap(img)
+    # map the centre-cropped grid back onto the square preview used by the result screen
+    base_img = _prep(img, 448)
+    cam_img = Image.fromarray((cam / cam.max() * 255).astype(np.uint8)).resize((448, 448), Image.BICUBIC)
+    cam_img = cam_img.filter(ImageFilter.GaussianBlur(10))
+    return _overlay(base_img, np.asarray(cam_img, dtype=np.float32) / 255)
+
+
 # ------------------------------------------------------------------ local keras provider
 _model = None
 
@@ -268,36 +422,156 @@ def _gradcam(tf, x, idx, img):  # pragma: no cover - needs tensorflow + trained 
     return _overlay(base, np.asarray(cam_img, dtype=np.float32) / 255)
 
 
+# ------------------------------------------------------------------ multi-item scan
+STATUS_RANK = {"spoiled": 0, "soon": 1, "fresh": 2}
+STATUS_RGB = {"fresh": (22, 163, 74), "soon": (217, 119, 6), "spoiled": (220, 38, 38), None: (100, 116, 139)}
+
+
+def _crop(img: Image.Image, box, pad=0.08):
+    w, h = img.size
+    x0, y0, x1, y1 = box
+    bw, bh = x1 - x0, y1 - y0
+    return img.crop((int(max(0, x0 - bw * pad) * w), int(max(0, y0 - bh * pad) * h),
+                     int(min(1, x1 + bw * pad) * w), int(min(1, y1 + bh * pad) * h)))
+
+
+def merge_item(vision: dict, model: dict | None) -> dict:
+    """One detected item: Gemini/secondary decides what it is; the trained model is a second opinion on freshness."""
+    item = {"food": vision["food"], "label": vision["label"], "status": vision["status"],
+            "confidence": float(vision["confidence"]), "box": vision["box"], "model_agrees": None}
+    if model and vision["food"] and model["food"] == vision["food"] and model["top_p"] >= 0.3:
+        item["model_agrees"] = model["status"] == vision["status"] or (
+            {model["status"], vision["status"]} == {"fresh", "soon"})
+        if item["model_agrees"]:
+            item["confidence"] = min(99.0, max(item["confidence"], (item["confidence"] + model["confidence"]) / 2 + 5))
+        else:
+            item["confidence"] = min(item["confidence"], 72.0)  # the two checks disagree: say we are less sure
+    return item
+
+
+def annotate(img: Image.Image, items: list[dict]) -> Image.Image:
+    """'Where the AI looked': heat inside each found item plus a numbered box coloured by status."""
+    from PIL import ImageDraw, ImageFont
+
+    base = img.convert("RGB")
+    base.thumbnail((1280, 1280))
+    W, H = base.size
+    arr = np.asarray(base, dtype=np.float32) / 255
+    weight = np.zeros((H, W), np.float32)
+    for it in items:
+        if it.get("box"):
+            x0, y0, x1, y1 = it["box"]
+            weight[int(y0 * H):int(y1 * H), int(x0 * W):int(x1 * W)] = 1.0
+    if weight.max() == 0:
+        return saliency_heatmap(img)
+    h, s, v = _hsv(arr)
+    weight *= 0.5 + 0.5 * foreground_mask(arr) + 0.3 * s
+    w = Image.fromarray((np.clip(weight / weight.max(), 0, 1) * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(max(W, H) / 40))
+    out = _overlay(base, np.asarray(w, dtype=np.float32) / 255)
+    draw = ImageDraw.Draw(out)
+    lw = max(3, max(W, H) // 180)
+    r = max(16, max(W, H) // 26)
+    try:
+        font = ImageFont.load_default(size=int(r * 1.2))
+    except TypeError:  # very old Pillow
+        font = ImageFont.load_default()
+    for n, it in enumerate(items, 1):
+        if not it.get("box"):
+            continue
+        x0, y0, x1, y1 = it["box"]
+        col = STATUS_RGB.get(it["status"] if it.get("food") else None, STATUS_RGB[None])
+        draw.rounded_rectangle((x0 * W, y0 * H, x1 * W, y1 * H), radius=lw * 3, outline=col, width=lw)
+        cx, cy = min(max(x0 * W + r, r), W - r), min(max(y0 * H + r, r), H - r)
+        draw.ellipse((cx - r, cy - r, cx + r, cy + r), fill=col, outline=(255, 255, 255), width=max(2, lw // 2))
+        draw.text((cx, cy), str(n), fill=(255, 255, 255), font=font, anchor="mm")
+    return out
+
+
+def _order(items):
+    """Number items left-to-right, top-to-bottom (rows of roughly equal height)."""
+    return sorted(items, key=lambda it: (round((it["box"][1] + it["box"][3]) / 2 * 4) if it.get("box") else 0,
+                                         it["box"][0] if it.get("box") else 0))
+
+
 # ------------------------------------------------------------------ chain
 def predict(img: Image.Image, cfg) -> dict:
-    errors = []
+    """Returns {items: [...], provider, heatmap, note}. Raises NotRecognised when nothing usable is found."""
     if cfg.get("MODEL_PATH"):
         try:
             labels = [l.strip() for l in cfg.get("MODEL_LABELS", "").split(",") if l.strip()]
-            return local_predict(img, cfg["MODEL_PATH"], labels)
+            r = local_predict(img, cfg["MODEL_PATH"], labels)
+            return {"items": [{"food": r["food"], "label": FOODS[r["food"]]["name"], "status": r["status"],
+                               "confidence": r["confidence"], "box": None, "model_agrees": None}],
+                    "provider": "local", "heatmap": r["heatmap"], "note": None}
         except NotRecognised:
             raise
         except Exception as e:
-            errors.append(f"local: {e}")
+            log.warning("local model failed: %s", e)
+
+    from . import gemini
+
+    has_model = onnx_available(cfg)
+    found = gemini.detect_foods(cfg, img, list(FOODS))  # Gemini, then the secondary model
+    if found is not None:
+        if not found["items"]:
+            raise NotRecognised("no fruit or vegetable in the photo")
+        items = []
+        for v in found["items"]:
+            model = onnx_predict(_crop(img, v["box"]) if v["box"] else img, cfg) if has_model and v["food"] else None
+            items.append(merge_item(v, model))
+        items = _order(items)
+        if not any(it["food"] for it in items):
+            raise NotRecognised("only foods Fruvanta does not track yet")
+        source = found["source"] + ("+model" if has_model else "")
+        return {"items": items, "provider": source, "heatmap": annotate(img, items), "note": None}
+
+    # every online AI is unavailable: the Hugging Face detector + freshness model run on our own server
+    if has_model:
+        items = local_multi(img, cfg)
+        if items:
+            return {"items": items, "provider": "detector+model", "heatmap": annotate(img, items),
+                    "note": "Our main AI helper is busy, so this was a quick check on our own server. It knows fewer foods."}
+    if has_model:
+        m = onnx_predict(img, cfg)
+        if m and m["top_p"] >= 0.5:
+            item = {"food": m["food"], "label": FOODS[m["food"]]["name"], "status": m["status"],
+                    "confidence": m["confidence"], "box": None, "model_agrees": None}
+            return {"items": [item], "provider": "model", "heatmap": occlusion_heatmap(img, m["x"], m["target"], grid=5),
+                    "note": "Our AI helper is busy, so this was a quick check of one item only."}
     if cfg.get("HF_TOKEN") and cfg.get("HF_MODEL_ID"):
         try:
-            return hf_predict(img, cfg["HF_TOKEN"], cfg["HF_MODEL_ID"])
+            r = hf_predict(img, cfg["HF_TOKEN"], cfg["HF_MODEL_ID"])
+            return {"items": [{"food": r["food"], "label": FOODS[r["food"]]["name"], "status": r["status"],
+                               "confidence": r["confidence"], "box": None, "model_agrees": None}],
+                    "provider": "huggingface", "heatmap": r["heatmap"], "note": None}
         except NotRecognised:
             raise
         except Exception as e:
-            errors.append(f"huggingface: {e}")
-    if errors:
-        log.warning("Falling back to demo freshness: %s", errors)
-    return demo_predict(img)
+            log.warning("HF hosted model failed: %s", e)
+    if has_model:
+        raise NotRecognised("model unsure and AI helpers unavailable")
+    r = demo_predict(img)
+    return {"items": [{"food": r["food"], "label": FOODS[r["food"]]["name"], "status": r["status"],
+                       "confidence": r["confidence"], "box": None, "model_agrees": None}],
+            "provider": "demo", "heatmap": r["heatmap"], "note": None}
 
 
 def provider_status(cfg) -> dict:
-    return {
-        "local_model": bool(cfg.get("MODEL_PATH")),
-        "huggingface": bool(cfg.get("HF_TOKEN") and cfg.get("HF_MODEL_ID")),
-        "gemini": bool(cfg.get("GEMINI_API_KEY")),
-        "active": "local" if cfg.get("MODEL_PATH") else ("huggingface" if cfg.get("HF_TOKEN") and cfg.get("HF_MODEL_ID") else "demo"),
-    }
+    from . import gemini
+
+    ai = gemini.ai_status(cfg)
+    model = onnx_available(cfg)
+    hosted = bool(cfg.get("HF_TOKEN") and cfg.get("HF_MODEL_ID"))
+    if cfg.get("MODEL_PATH"):
+        active = "local"
+    elif ai["gemini"] or ai["secondary"]:
+        active = "ai+model" if model else "ai"
+    elif model:
+        active = "model"
+    else:
+        active = "huggingface" if hosted else "demo"
+    return {"local_model": bool(cfg.get("MODEL_PATH")), "freshness_model": model, "huggingface": hosted,
+            "gemini": ai["gemini"], "secondary_ai": ai["secondary"], "paused": ai["paused"], "active": active}
 
 
 def food_known(key):

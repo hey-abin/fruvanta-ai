@@ -259,3 +259,20 @@ h1, h2, h3, .font-heading {
 
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { scrollbar-width: none; }
+
+/* moving highlight on progress bars */
+.progress-shine {
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.35), transparent);
+  transform: translateX(-100%);
+  animation: progress-shine 1.4s ease-in-out infinite;
+}
+@keyframes progress-shine {
+  to {
+    transform: translateX(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .progress-shine {
+    animation: none;
+  }
+}

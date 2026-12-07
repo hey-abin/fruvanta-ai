@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 
 type StepState = "done" | "working" | "next";
-const STEPS = ["Seeing", "Checking freshness", "Getting advice"];
+const STEPS = ["Finding each fruit and vegetable", "Checking freshness", "Getting advice"];
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function ProgressStep({ label, state }: { label: string; state: StepState }) {
@@ -54,6 +54,18 @@ export default function CheckingPage() {
   const router = useRouter();
   const [preview] = useState(() => (typeof window === "undefined" ? null : scanStore.get().previewUrl));
   const [step, setStep] = useState(0); // index of the step that is working
+  const [estimate, setProgress] = useState(4);
+
+  // Estimated progress: climbs quickly, then slows down and waits at 92% until the answer arrives.
+  useEffect(() => {
+    const started = Date.now();
+    const t = setInterval(() => {
+      const s = (Date.now() - started) / 1000;
+      setProgress((p) => Math.max(p, Math.min(92, Math.round(92 * (1 - Math.exp(-s / 5))))));
+    }, 200);
+    return () => clearInterval(t);
+  }, []);
+  const progress = step >= 3 ? 100 : step === 2 ? Math.max(estimate, 96) : estimate;
 
   useEffect(() => {
     if (!scanStore.get().photo) {
@@ -126,7 +138,29 @@ export default function CheckingPage() {
           <p className="text-center font-heading text-h2 font-bold lg:text-left lg:text-h3" aria-live="polite">
             Looking at your food…
           </p>
-          <p className="text-center text-muted lg:text-left">This takes about 2 seconds</p>
+          <p className="text-center text-muted lg:text-left">A photo with many fruits can take up to 20 seconds</p>
+          <div className="mt-4">
+            <div className="flex items-center justify-between text-small">
+              <span className="text-muted">Progress</span>
+              <span className="font-semibold tabular-nums text-main">{progress}%</span>
+            </div>
+            <div
+              role="progressbar"
+              aria-label="Checking progress"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={progress}
+              className="mt-2 h-3 overflow-hidden rounded-full bg-subtle"
+            >
+              <motion.div
+                className="relative h-full overflow-hidden rounded-full bg-primary"
+                animate={{ width: `${progress}%` }}
+                transition={{ duration: 0.35, ease: "easeOut" }}
+              >
+                <span aria-hidden className="progress-shine absolute inset-0" />
+              </motion.div>
+            </div>
+          </div>
           <ol className="card mt-4 px-4 py-1 lg:border-0 lg:p-0 lg:shadow-none" aria-label="Progress">
             {STEPS.map((s, i) => (
               <ProgressStep key={s} label={s} state={stateOf(i)} />

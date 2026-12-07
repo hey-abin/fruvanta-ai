@@ -32,6 +32,22 @@ export interface Advice {
   href?: string;
 }
 
+export interface ScanItem {
+  index: number;
+  food: string | null;
+  name: string;
+  label: string;
+  tracked: boolean;
+  status: Status;
+  confidence: number;
+  /** x0, y0, x1, y1 as fractions of the photo */
+  box: [number, number, number, number] | null;
+  model_agrees: boolean | null;
+  outcome: "" | "saved" | "composted";
+  image: string | null;
+  advice?: Advice[];
+}
+
 export interface Scan {
   id: number;
   food: string | null;
@@ -41,9 +57,11 @@ export interface Scan {
   confidence: number;
   image: string | null;
   heatmap: string | null;
-  provider: "local" | "huggingface" | "demo";
+  provider: string;
   outcome: string;
   created_at: string;
+  items: ScanItem[];
+  note: string | null;
   advice?: Advice[];
   medicine_count?: number;
   warn_after_scan?: boolean;
@@ -151,5 +169,14 @@ export interface ReportData {
 
 export interface Health {
   ok: boolean;
-  providers: { active: string; huggingface: boolean; gemini: boolean; local_model: boolean };
+  providers: {
+    active: string;
+    huggingface: boolean;
+    gemini: boolean;
+    local_model: boolean;
+    freshness_model?: boolean;
+    secondary_ai?: boolean;
+    paused?: string[];
+  };
+  google_client_id: string | null;
 }

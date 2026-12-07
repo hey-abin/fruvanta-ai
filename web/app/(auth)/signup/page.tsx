@@ -72,7 +72,7 @@ export default function SignupPage() {
   );
 
   return (
-    <AuthShell photo="/images/salad.jpg" photoAlt="A bowl of fresh fruit salad">
+    <AuthShell photo="/images/auth-signup.jpg" photoAlt="A glass of fresh orange juice on a kitchen counter with oranges, apples and kiwis" credit="Shixart1985, CC BY 2.0">
       <FadeIn>
         <Logo />
         <h1 className="mt-6 font-heading text-h1 font-bold">Create your account</h1>
@@ -83,7 +83,7 @@ export default function SignupPage() {
         <form id="signup-form" onSubmit={submit} className="mt-6 space-y-5" noValidate>
           <Input label="Your name" icon={User} autoComplete="name" placeholder="Diya Sharma" value={name} onChange={(e) => setName(e.target.value)} error={errors.name} />
           <Input label="Email" icon={Mail} type="email" inputMode="email" autoComplete="email" placeholder="diya@mail.com" value={email} onChange={(e) => setEmail(e.target.value)} error={errors.email} />
-          <Input label="Password" icon={Lock} type="password" autoComplete="new-password" placeholder="At least 6 characters" value={password} onChange={(e) => setPassword(e.target.value)} error={errors.password} />
+          <Input label="Password" icon={Lock} type="password" autoComplete="new-password" placeholder="At least 6 characters" value={password} onChange={(e) => setPassword(e.target.value)} error={errors.password} hint={password && <PasswordStrength value={password} />} />
 
           <button
             type="button"
@@ -124,9 +124,7 @@ export default function SignupPage() {
           )}
           <div className="hidden lg:block">{createButton}</div>
         </form>
-        <div className="mt-4">
-          <GoogleButton onError={setError} />
-        </div>
+        <GoogleButton onError={setError} divider />
         <p className="mt-5 text-center text-small text-muted">By continuing you agree to our Terms and Privacy Policy.</p>
       </FadeIn>
       {/* mobile sticky action bar (outside the animated block: transforms break position:fixed) */}
@@ -135,5 +133,25 @@ export default function SignupPage() {
         <div className="mx-auto max-w-[480px]">{createButton}</div>
       </div>
     </AuthShell>
+  );
+}
+
+function PasswordStrength({ value }: { value: string }) {
+  const score =
+    value.length < 6 ? 1 : [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((r) => r.test(value)).length + (value.length >= 10 ? 1 : 0) >= 3 ? 3 : 2;
+  const meta = [
+    { word: "Too short", bar: "bg-spoiled", text: "text-spoiled-text" },
+    { word: "Okay", bar: "bg-soon", text: "text-soon-text" },
+    { word: "Strong", bar: "bg-fresh", text: "text-fresh-text" },
+  ][score - 1];
+  return (
+    <div className="flex items-center gap-3" aria-live="polite">
+      <div className="flex flex-1 gap-1.5" aria-hidden>
+        {[1, 2, 3].map((n) => (
+          <span key={n} className={cn("h-1.5 flex-1 rounded-full transition-colors duration-300", n <= score ? meta.bar : "bg-line")} />
+        ))}
+      </div>
+      <span className={cn("text-small font-medium", meta.text)}>Password: {meta.word}</span>
+    </div>
   );
 }

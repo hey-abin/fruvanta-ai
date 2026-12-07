@@ -63,9 +63,19 @@ class Scan(db.Model):
     confidence = db.Column(db.Float, default=0)
     image = db.Column(db.String(255))        # upload file name or /images/...
     heatmap = db.Column(db.String(255))
-    provider = db.Column(db.String(40))      # local | huggingface | demo
-    outcome = db.Column(db.String(20), default="")  # saved | composted
+    provider = db.Column(db.String(40))      # gemini+model | secondary+model | model | local | huggingface | demo
+    outcome = db.Column(db.String(20), default="")  # saved | composted (single-item scans; items carry their own)
+    items = db.Column(db.JSON)               # every fruit/vegetable found: [{food,label,status,confidence,box,outcome}]
+    note = db.Column(db.String(200))
     created_at = db.Column(db.DateTime, default=now)
+
+    def item_list(self):
+        if self.items:
+            return self.items
+        if not self.food:
+            return []
+        return [{"food": self.food, "label": FOODS.get(self.food, {}).get("name", self.food), "status": self.status,
+                 "confidence": self.confidence or 0, "box": None, "model_agrees": None, "outcome": self.outcome or ""}]
 
     def to_dict(self):
         def url(p):
@@ -73,9 +83,17 @@ class Scan(db.Model):
                 return None
             return p if p.startswith("/") else f"/api/uploads/{p}"
         f = FOODS.get(self.food or "", {})
-        return {"id": self.id, "food": self.food, "name": f.get("name"), "status": self.status,
+        items = [{**it, "index": i, "name": FOODS[it["food"]]["name"] if it.get("food") in FOODS else it.get("label"),
+                  "tracked": it.get("food") in FOODS, "confidence": round(it.get("confidence") or 0),
+                  "image": FOODS[it["food"]]["image"] if it.get("food") in FOODS else None}
+                 for i, it in enumerate(self.item_list())]
+        name = f.get("name")
+        if len(items) > 1:
+            name = f"{len(items)} items"
+        return {"id": self.id, "food": self.food, "name": name, "status": self.status,
                 "confidence": round(self.confidence or 0), "image": url(self.image), "heatmap": url(self.heatmap),
-                "provider": self.provider, "outcome": self.outcome, "created_at": iso(self.created_at)}
+                "provider": self.provider, "outcome": self.outcome, "created_at": iso(self.created_at),
+                "items": items, "note": self.note}
 
 
 class FoodItem(db.Model):

@@ -4,6 +4,7 @@ from datetime import timedelta
 from flask import Blueprint, abort, current_app, g, jsonify, request
 
 from ..knowledge import FOODS, NUTRIENTS, RECIPES, STATUS_WORD
+from ..services.freshness import STATUS_RANK
 from ..models import FoodEvent, FoodItem, Medicine, Reminder, Scan, db, now
 from ..services.freshness import NotRecognised, predict
 from .util import login_required, open_image, save_image
@@ -57,6 +58,9 @@ def scan_payload(scan):
     if scan.food:
         out["advice"] = advice_for(scan.food, scan.status)
         out["status_word"] = STATUS_WORD[scan.status]
+    for it in out["items"]:
+        if it["tracked"]:
+            it["advice"] = advice_for(it["food"], it["status"])
     out["medicine_count"] = Medicine.query.filter_by(user_id=g.user.id).count()
     out["warn_after_scan"] = g.user.to_dict()["settings"]["warn_after_scan"]
     return out
@@ -71,11 +75,15 @@ def create_scan():
         result = predict(img, current_app.config)
     except NotRecognised as e:
         current_app.logger.info("not recognised: %s", e)
-        return jsonify(error="not_recognised", message="Couldn't recognise this. Try again in better light, with one fruit on a plain background."), 422
+        return jsonify(error="not_recognised",
+                       message="Couldn't find a fruit or vegetable we know. Try again in better light with the food in clear view."), 422
+    items = [{**it, "box": list(it["box"]) if it.get("box") else None, "outcome": ""} for it in result["items"]]
+    tracked = [it for it in items if it.get("food") in FOODS]
+    primary = min(tracked, key=lambda it: STATUS_RANK[it["status"]])  # most urgent item headlines the scan
     image_path = save_image(img, "scans")
     heat_path = save_image(result["heatmap"], "scans", suffix="_heat") if result.get("heatmap") is not None else None
-    scan = Scan(user_id=g.user.id, food=result["food"], status=result["status"], confidence=result["confidence"],
-                image=image_path, heatmap=heat_path, provider=result["provider"])
+    scan = Scan(user_id=g.user.id, food=primary["food"], status=primary["status"], confidence=primary["confidence"],
+                image=image_path, heatmap=heat_path, provider=result["provider"], items=items, note=result.get("note"))
     db.session.add(scan)
     db.session.commit()
     return jsonify(scan=scan_payload(scan)), 201
@@ -94,26 +102,62 @@ def get_scan(sid):
     return jsonify(scan=scan_payload(_own(Scan, sid)))
 
 
+def _scan_item(scan, idx):
+    items = [dict(it) for it in scan.item_list()]
+    if not 0 <= idx < len(items):
+        abort(404, "This item is not in the scan.")
+    if items[idx].get("food") not in FOODS:
+        abort(400, "Fruvanta does not track this food yet.")
+    return items, items[idx]
+
+
+def _store_items(scan, items):
+    scan.items = items  # assign a new list so SQLAlchemy saves the JSON change
+    done = [it for it in items if it.get("food") in FOODS]
+    if done and all(it.get("outcome") for it in done):
+        scan.outcome = "saved" if any(it["outcome"] == "saved" for it in done) else "composted"
+
+
+def _save_item(scan, it, qty):
+    days = FOODS[it["food"]]["shelf"][it["status"]]
+    conf = it.get("confidence") or 0
+    item = FoodItem.query.filter_by(user_id=g.user.id, food=it["food"], state="active").first()
+    if item:
+        item.status, item.confidence, item.image = it["status"], conf, scan.image
+        item.quantity = min(99, (item.quantity or 1) + (qty if scan.items and len(scan.items) > 1 else 0))
+        item.expires_at = now() + timedelta(days=days)
+        db.session.add(FoodEvent(item=item, text=f"Scanned again · {round(conf)}% sure", status=it["status"]))
+    else:
+        item = FoodItem(user_id=g.user.id, food=it["food"], quantity=qty, status=it["status"], confidence=conf,
+                        image=scan.image, expires_at=now() + timedelta(days=days))
+        db.session.add(item)
+        db.session.add(FoodEvent(item=item, text=f"First scan · {round(conf)}% sure", status=it["status"]))
+        db.session.add(FoodEvent(item=item, text="Moved to My Food", status=it["status"], created_at=now() + timedelta(seconds=1)))
+    it["outcome"] = "saved"
+    return item
+
+
 @bp.post("/scans/<int:sid>/save")
 @login_required
 def save_scan(sid):
+    """Body: {item: index} saves one item; {all: true} saves every item that is still good to eat."""
     scan = _own(Scan, sid)
-    if scan.status == "spoiled":
+    body = request.get_json(silent=True) or {}
+    qty = max(1, min(int(body.get("quantity") or 1), 99))
+    if body.get("all"):
+        items = [dict(it) for it in scan.item_list()]
+        todo = [it for it in items if it.get("food") in FOODS and it["status"] != "spoiled" and not it.get("outcome")]
+        if not todo:
+            abort(400, "There is nothing left to save from this scan.")
+        saved = [_save_item(scan, it, qty) for it in todo]
+        _store_items(scan, items)
+        db.session.commit()
+        return jsonify(items=[i.to_dict() for i in saved], count=len(saved))
+    items, it = _scan_item(scan, int(body.get("item") or 0))
+    if it["status"] == "spoiled":
         abort(400, "Spoiled food is not saved. Mark it as composted instead.")
-    qty = max(1, min(int((request.get_json(silent=True) or {}).get("quantity") or 1), 99))
-    days = FOODS[scan.food]["shelf"][scan.status]
-    item = FoodItem.query.filter_by(user_id=g.user.id, food=scan.food, state="active").first()
-    if item:
-        item.status, item.confidence, item.image = scan.status, scan.confidence, scan.image
-        item.expires_at = now() + timedelta(days=days)
-        db.session.add(FoodEvent(item=item, text=f"Scanned again · {round(scan.confidence)}% sure", status=scan.status))
-    else:
-        item = FoodItem(user_id=g.user.id, food=scan.food, quantity=qty, status=scan.status, confidence=scan.confidence,
-                        image=scan.image, expires_at=now() + timedelta(days=days))
-        db.session.add(item)
-        db.session.add(FoodEvent(item=item, text=f"First scan · {round(scan.confidence)}% sure", status=scan.status))
-        db.session.add(FoodEvent(item=item, text="Moved to My Food", status=scan.status, created_at=now() + timedelta(seconds=1)))
-    scan.outcome = "saved"
+    item = _save_item(scan, it, qty)
+    _store_items(scan, items)
     db.session.commit()
     return jsonify(item=item.to_dict())
 
@@ -121,14 +165,24 @@ def save_scan(sid):
 @bp.post("/scans/<int:sid>/compost")
 @login_required
 def compost_scan(sid):
+    """Body: {item: index}; {all: true} composts every spoiled item."""
     scan = _own(Scan, sid)
-    scan.outcome = "composted"
-    item = FoodItem(user_id=g.user.id, food=scan.food, status="spoiled", confidence=scan.confidence, image=scan.image,
-                    state="thrown", closed_at=now(), expires_at=now())
-    db.session.add(item)
-    db.session.add(FoodEvent(item=item, text="Composted", status="spoiled"))
+    body = request.get_json(silent=True) or {}
+    items = [dict(it) for it in scan.item_list()]
+    if body.get("all"):
+        todo = [it for it in items if it.get("food") in FOODS and it["status"] == "spoiled" and not it.get("outcome")]
+    else:
+        items, it = _scan_item(scan, int(body.get("item") or 0))
+        todo = [it]
+    for it in todo:
+        item = FoodItem(user_id=g.user.id, food=it["food"], status="spoiled", confidence=it.get("confidence") or 0,
+                        image=scan.image, state="thrown", closed_at=now(), expires_at=now())
+        db.session.add(item)
+        db.session.add(FoodEvent(item=item, text="Composted", status="spoiled"))
+        it["outcome"] = "composted"
+    _store_items(scan, items)
     db.session.commit()
-    return jsonify(ok=True)
+    return jsonify(ok=True, count=len(todo))
 
 
 # ------------------------------------------------------------------ my food

@@ -10,6 +10,7 @@ import { scannedAgo } from "@/lib/format";
 import { PageHeader } from "@/components/layout/page-header";
 import { StickyBar } from "@/components/layout/sticky-bar";
 import { useToast } from "@/components/providers/toast";
+import { MultiResult } from "@/components/scan/multi-result";
 import { ResultPhoto } from "@/components/scan/result-photo";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { ConfidenceBar, HelperCard } from "@/components/ui/cards";
@@ -25,6 +26,7 @@ export default function ResultPage() {
   const [busy, setBusy] = useState(false);
   const scan = data?.scan;
   const spoiled = scan?.status === "spoiled";
+  const multi = (scan?.items.length ?? 0) > 1;
   const lower = scan?.name?.toLowerCase() ?? "this food";
 
   async function primary() {
@@ -61,7 +63,7 @@ export default function ResultPage() {
   return (
     <div>
       <PageHeader
-        title="Your result"
+        title={multi ? "Your results" : "Your result"}
         back="/scan"
         action={
           <ButtonLink href="/scan" variant="ghost" size="sm" icon={RefreshCw}>
@@ -77,7 +79,8 @@ export default function ResultPage() {
           <Skeleton className="h-64" />
         </div>
       )}
-      {scan && (
+      {scan && multi && <MultiResult scan={scan} onChange={reload} />}
+      {scan && !multi && (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-6">
           <div className="space-y-4">
             <motion.div initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.4 }}>
@@ -101,6 +104,7 @@ export default function ResultPage() {
                   Demo mode: the AI model is not connected yet, so this is a sample result.
                 </p>
               )}
+              {scan.note && <p className="mt-2 text-small text-muted">{scan.note}</p>}
             </div>
             {spoiled && (
               <AlertBox tone="danger" title="Do not eat. Compost it." role="alert">
@@ -133,7 +137,7 @@ export default function ResultPage() {
           </section>
         </div>
       )}
-      {scan && <StickyBar desktopInline={false}>{primaryButton}</StickyBar>}
+      {scan && !multi && <StickyBar desktopInline={false}>{primaryButton}</StickyBar>}
     </div>
   );
 }

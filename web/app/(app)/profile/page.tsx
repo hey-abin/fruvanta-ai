@@ -176,7 +176,14 @@ export default function ProfilePage() {
                         AI freshness:{" "}
                         <strong className="text-main">
                           {health.data
-                            ? { local: "your trained model", huggingface: "Hugging Face model", demo: "demo mode (no model connected)" }[health.data.providers.active] ?? health.data.providers.active
+                            ? ({
+                                local: "your trained model",
+                                "ai+model": "Gemini vision + Hugging Face freshness model",
+                                ai: "Gemini vision",
+                                model: "Hugging Face freshness model (on our server)",
+                                huggingface: "Hugging Face model",
+                                demo: "demo mode (no model connected)",
+                              } as Record<string, string>)[health.data.providers.active] ?? health.data.providers.active
                             : "checking…"}
                         </strong>
                         . AI recipes: <strong className="text-main">{health.data ? (health.data.providers.gemini ? "on" : "off") : "…"}</strong>.

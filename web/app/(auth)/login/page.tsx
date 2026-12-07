@@ -36,7 +36,7 @@ export default function LoginPage() {
   }
 
   return (
-    <AuthShell photo="/images/salad.jpg" photoAlt="A bowl of fresh fruit salad">
+    <AuthShell photo="/images/auth-login.jpg" photoAlt="A glass of green smoothie surrounded by oranges, lemons and kiwis" credit="Shixart1985, CC BY 2.0">
       <FadeIn>
         <Logo />
         <h1 className="mt-6 font-heading text-h1 font-bold">Welcome back</h1>
@@ -66,10 +66,7 @@ export default function LoginPage() {
             Log in
           </Button>
         </form>
-        <div className="my-5 flex items-center gap-3 text-small text-muted" aria-hidden>
-          <span className="h-px flex-1 bg-line" /> or <span className="h-px flex-1 bg-line" />
-        </div>
-        <GoogleButton onError={setError} />
+        <GoogleButton onError={setError} divider />
         <p className="mt-5 text-center text-small text-muted">
           By continuing you agree to our Terms and Privacy Policy.
         </p>

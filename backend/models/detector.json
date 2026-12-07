@@ -1,0 +1,29 @@
+{
+  "source": "https://huggingface.co/kenantabak/yolo26s-retail-produce-detection-22class-tr",
+  "license": "CC-BY-4.0 (model card); trained with Ultralytics (AGPL-3.0)",
+  "labels": [
+    "agata_potato",
+    "apple",
+    "asterix_potato",
+    "banana",
+    "cherry",
+    "coconut",
+    "cucumber",
+    "grape",
+    "honeydew_melon",
+    "kiwi",
+    "melon",
+    "nectarine",
+    "onion",
+    "orange",
+    "peach",
+    "pear",
+    "pineapple",
+    "plum",
+    "pomegranate",
+    "strawberry",
+    "taiti_lime",
+    "watermelon"
+  ],
+  "size": 512
+}

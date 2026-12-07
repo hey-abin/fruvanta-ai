@@ -13,7 +13,7 @@ import { cn } from "@/lib/cn";
 
 const TIPS = [
   { icon: Sun, title: "Good light", text: "Near a window or under a bright lamp", error: "Use good light" },
-  { icon: Apple, title: "One fruit", text: "Only one item in the photo", error: "Show only one fruit" },
+  { icon: Apple, title: "One or many fruits", text: "Spread them out so each one can be seen", error: "Spread the fruits out so each one can be seen" },
   { icon: Square, title: "Plain background", text: "A plate, table or plain cloth", error: "Use a plain background" },
 ];
 

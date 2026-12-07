@@ -1,8 +1,8 @@
 "use client";
 
-import { Check, Search, type LucideIcon } from "lucide-react";
+import { Check, Eye, EyeOff, Search, type LucideIcon } from "lucide-react";
 import { motion } from "motion/react";
-import { useId } from "react";
+import { useId, useState } from "react";
 import { cn } from "@/lib/cn";
 
 export function Input({
@@ -11,10 +11,14 @@ export function Input({
   error,
   className,
   id,
+  type,
+  hint,
   ...rest
-}: React.InputHTMLAttributes<HTMLInputElement> & { label?: string; icon?: LucideIcon; error?: string }) {
+}: React.InputHTMLAttributes<HTMLInputElement> & { label?: string; icon?: LucideIcon; error?: string; hint?: React.ReactNode }) {
   const auto = useId();
   const inputId = id ?? auto;
+  const isPassword = type === "password";
+  const [reveal, setReveal] = useState(false);
   return (
     <div className={className}>
       {label && (
@@ -26,17 +30,32 @@ export function Input({
         {Icon && <Icon aria-hidden className="pointer-events-none absolute left-4 top-1/2 size-5 -translate-y-1/2 text-muted" />}
         <input
           id={inputId}
+          type={isPassword && reveal ? "text" : type}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? `${inputId}-err` : undefined}
           className={cn(
             "min-h-14 w-full rounded-[12px] border-2 bg-card px-4 text-body text-main placeholder:text-muted transition-colors",
             "border-line focus:border-primary focus:outline-none",
             Icon && "pl-12",
+            isPassword && "pr-14",
             error && "border-spoiled",
           )}
           {...rest}
         />
+        {isPassword && (
+          <button
+            type="button"
+            onClick={() => setReveal((v) => !v)}
+            aria-label={reveal ? "Hide password" : "Show password"}
+            aria-pressed={reveal}
+            aria-controls={inputId}
+            className="absolute right-1 top-1/2 grid size-12 -translate-y-1/2 place-items-center rounded-[10px] text-muted transition-colors hover:text-main focus-visible:outline-2 focus-visible:outline-primary"
+          >
+            {reveal ? <EyeOff aria-hidden className="size-5" /> : <Eye aria-hidden className="size-5" />}
+          </button>
+        )}
       </div>
+      {hint && !error && <div className="mt-2">{hint}</div>}
       {error && (
         <p id={`${inputId}-err`} className="mt-1.5 text-small text-spoiled-text">
           {error}
