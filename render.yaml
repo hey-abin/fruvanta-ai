@@ -5,6 +5,7 @@ services:
     name: fruvanta-api
     runtime: python
     plan: free
+    region: singapore
     rootDir: backend
     buildCommand: pip install -r requirements.txt
     startCommand: gunicorn -w 1 -k gthread --threads 4 --preload -b 0.0.0.0:$PORT --timeout 90 wsgi:app
