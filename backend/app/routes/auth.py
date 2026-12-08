@@ -56,6 +56,8 @@ def signup():
                 label, dose = (read["name"], read["dose"]) if read else ("Medicine photo", "")
             db.session.add(Medicine(user_id=user.id, name=label, dose=dose, photo=save_image(img, "medicines", 900)))
     db.session.commit()
+    from .medicines import analyse_later
+    analyse_later([m.id for m in Medicine.query.filter_by(user_id=user.id)])
     session.clear()
     session["uid"] = user.id
     session.permanent = True

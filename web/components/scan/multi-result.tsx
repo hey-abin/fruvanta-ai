@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { AlertBox } from "@/components/ui/feedback";
 import { Stagger, StaggerItem } from "@/components/ui/motion";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { MedicineNotes } from "@/components/medicines/medicine-notes";
 
 const ease = [0.22, 1, 0.36, 1] as const;
 const DOT: Record<Status | "other", string> = {
@@ -210,6 +211,7 @@ function ItemCard({ n, item, busy, onSave, onCompost }: { n: number; item: ScanI
             </>
           )}
           {!item.tracked && <p className="mt-1 text-small text-muted">Fruvanta does not track this food yet, so it cannot be saved.</p>}
+          {item.tracked && item.status !== "spoiled" && <MedicineNotes notes={item.medicine_notes} food={item.name} compact />}
 
           {item.tracked && (
             <div className="mt-3 flex flex-wrap gap-2">

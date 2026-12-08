@@ -4,6 +4,7 @@ from datetime import timedelta
 from flask import Blueprint, abort, current_app, g, jsonify, request
 
 from ..knowledge import FOODS, NUTRIENTS, RECIPES, STATUS_WORD
+from ..services import medinfo
 from ..services.freshness import STATUS_RANK
 from ..models import FoodEvent, FoodItem, Medicine, Reminder, Scan, db, now
 from ..services.freshness import NotRecognised, predict
@@ -58,10 +59,17 @@ def scan_payload(scan):
     if scan.food:
         out["advice"] = advice_for(scan.food, scan.status)
         out["status_word"] = STATUS_WORD[scan.status]
+    meds = Medicine.query.filter_by(user_id=g.user.id).all()
     for it in out["items"]:
         if it["tracked"]:
             it["advice"] = advice_for(it["food"], it["status"])
-    out["medicine_count"] = Medicine.query.filter_by(user_id=g.user.id).count()
+            it["medicine_notes"] = medinfo.food_notes(it["food"], meds)
+    out["medicine_count"] = len(meds)
+    pending = [m.id for m in meds if not m.info and m.name != "Medicine photo"]
+    out["medicines_pending"] = len(pending)
+    if pending:
+        from .medicines import analyse_later
+        analyse_later(pending)
     out["warn_after_scan"] = g.user.to_dict()["settings"]["warn_after_scan"]
     return out
 

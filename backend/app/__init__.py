@@ -44,7 +44,7 @@ def _add_missing_columns():
     """Tiny migration step: add columns introduced after a database was first created."""
     from sqlalchemy import inspect, text
 
-    wanted = {"scan": {"items": "JSON", "note": "VARCHAR(200)"}}
+    wanted = {"scan": {"items": "JSON", "note": "VARCHAR(200)"}, "medicine": {"info": "JSON"}}
     insp = inspect(db.engine)
     for table, cols in wanted.items():
         if not insp.has_table(table):

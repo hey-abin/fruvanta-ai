@@ -12,6 +12,7 @@ import { StickyBar } from "@/components/layout/sticky-bar";
 import { useToast } from "@/components/providers/toast";
 import { MultiResult } from "@/components/scan/multi-result";
 import { ResultPhoto } from "@/components/scan/result-photo";
+import { MedicineNotes } from "@/components/medicines/medicine-notes";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { ConfidenceBar, HelperCard } from "@/components/ui/cards";
 import { AlertBox, ErrorNote, Skeleton } from "@/components/ui/feedback";
@@ -118,6 +119,19 @@ export default function ResultPage() {
           </div>
 
           <section aria-labelledby="todo-h">
+            {!spoiled && scan.warn_after_scan && !!scan.items[0]?.medicine_notes?.length && (
+              <section aria-labelledby="meds-h" className="mb-6">
+                <h2 id="meds-h" className="font-heading text-h3 font-semibold">
+                  With your medicines
+                </h2>
+                <div className="mt-2">
+                  <MedicineNotes notes={scan.items[0].medicine_notes} food={lower} />
+                </div>
+              </section>
+            )}
+            {!spoiled && !!scan.medicines_pending && (
+              <p className="mb-4 text-small text-muted">We are still reading {scan.medicines_pending} of your medicines. Check again in a minute.</p>
+            )}
             <h2 id="todo-h" className="font-heading text-h3 font-semibold">
               What to do now
             </h2>
@@ -128,11 +142,6 @@ export default function ResultPage() {
                 </StaggerItem>
               ))}
             </Stagger>
-            {!spoiled && !!scan.medicine_count && scan.warn_after_scan && (
-              <AlertBox tone="info" title="Taking medicines?" className="mt-4">
-                Tap &quot;Check with my medicine&quot; to see if {lower} mixes badly with any of your {scan.medicine_count} saved medicines.
-              </AlertBox>
-            )}
             <div className="mt-4 lg:hidden">{medicineButton}</div>
           </section>
         </div>

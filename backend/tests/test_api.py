@@ -232,3 +232,62 @@ def test_offline_multi_item_when_all_ai_down(monkeypatch):
     assert r["provider"] == "detector+model" and r["note"]
     assert len(r["items"]) >= 3 and any(it["food"] == "apple" for it in r["items"])
     assert all(it["box"] for it in r["items"])
+
+
+FAKE_INFO = None
+
+
+def _fake_analyse(cfg, img=None, text=""):
+    from app.services import medinfo
+
+    if "zzz" in (text or ""):
+        raise ValueError("not_found")
+    ex = {"what_for": "Lowers swelling.", "common_side_effects": ["Dizziness"], "serious_side_effects": ["Fainting"],
+          "foods": {"banana": {"verdict": "ok", "why": ""}, "apple": {"verdict": "ok", "why": ""}},
+          "other_foods": [{"name": "salt substitutes", "verdict": "avoid", "why": "Extra potassium."}], "tips": []}
+    info = medinfo.build_info("Spironolactone", None, ex)
+    info.update(brand="Aldactone", strength="25 mg", form="tablet", clues=["ALDACTONE 25"], confidence=95)
+    return info
+
+
+def test_medicine_analyse_and_scan_warnings(client, monkeypatch):
+    from app.services import gemini, medinfo
+
+    monkeypatch.setattr(medinfo, "analyse", _fake_analyse)
+    r = client.post("/api/medicines/analyse", json={"name": "Aldactone"})
+    assert r.status_code == 200
+    a = r.get_json()["analysis"]
+    # the hand-checked potassium rule overrides the AI's "ok" for banana
+    assert a["foods"]["banana"]["verdict"] == "limit" and "potassium" in a["foods"]["banana"]["why"]
+    assert a["foods"]["apple"]["verdict"] == "ok" and a["generic"] == "Spironolactone"
+    assert client.post("/api/medicines/analyse", json={"name": "zzz"}).status_code == 422
+
+    r = client.post("/api/medicines", json={"name": "Spironolactone", "dose": "25 mg", "info": a})
+    mid = r.get_json()["medicine"]["id"]
+    assert client.get(f"/api/medicines/{mid}/info").get_json()["medicine"]["info"]["what_for"] == "Lowers swelling."
+
+    found = {"is_food": True, "source": "gemini", "items": [
+        {"food": "banana", "label": "banana", "status": "fresh", "confidence": 92, "box": (0.05, 0.1, 0.3, 0.6)},
+        {"food": "apple", "label": "apple", "status": "fresh", "confidence": 90, "box": (0.5, 0.1, 0.8, 0.6)}]}
+    monkeypatch.setattr(gemini, "detect_foods", lambda *a, **k: found)
+    scan = upload(client, "basket.jpg").get_json()["scan"]
+    notes = {it["food"]: it["medicine_notes"] for it in scan["items"]}
+    banana = [n for n in notes["banana"] if n["medicine"] == "Spironolactone"]
+    apple = [n for n in notes["apple"] if n["medicine"] == "Spironolactone"]
+    assert banana and banana[0]["verdict"] == "limit"
+    assert apple and apple[0]["verdict"] == "ok"
+
+    chk = client.post("/api/interactions/check", json={"food": "banana", "medicine": "Spironolactone"}).get_json()
+    assert chk["result"]["state"] == "interaction"
+
+
+def test_fda_label_prefers_single_ingredient(monkeypatch):
+    from app.services import medinfo
+
+    combo = {"openfda": {"generic_name": ["SITAGLIPTIN AND METFORMIN"], "brand_name": ["X"]}, "set_id": "a",
+             "adverse_reactions": ["lots"], "warnings": ["w"], "drug_interactions": ["d"]}
+    single = {"openfda": {"generic_name": ["METFORMIN HYDROCHLORIDE"], "brand_name": ["Glucophage"]}, "set_id": "b",
+              "adverse_reactions": ["Diarrhea, nausea."]}
+    monkeypatch.setattr(medinfo, "_fda_search", lambda cfg, field, name: [combo, single])
+    lab = medinfo.fda_label({}, ["metformin"])
+    assert lab["set_id"] == "b" and "dailymed" in lab["url"]

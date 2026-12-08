@@ -46,6 +46,7 @@ class Config:
     VISION_FALLBACK_URL = env("VISION_FALLBACK_URL", "https://router.huggingface.co/v1/chat/completions")
     VISION_FALLBACK_KEY = env("VISION_FALLBACK_KEY", "")   # default: HF_TOKEN
     VISION_FALLBACK_MODEL = env("VISION_FALLBACK_MODEL", "Qwen/Qwen3-VL-8B-Instruct")
+    OPENFDA_API_KEY = env("OPENFDA_API_KEY", "")  # optional: raises openFDA's daily limit
     GOOGLE_CLIENT_ID = env("GOOGLE_CLIENT_ID", "")
 
     SEED_DEMO = env("SEED_DEMO", "true").lower() == "true"

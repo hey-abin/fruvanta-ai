@@ -5,6 +5,7 @@ import type {
   HomeData,
   InteractionResult,
   Medicine,
+  MedicineInfo,
   NutritionData,
   Recipe,
   Reminder,
@@ -65,7 +66,17 @@ export const api = {
 
   medicines: {
     list: () => get<{ medicines: Medicine[]; disclaimer: string }>("/medicines"),
-    add: (body: { name: string; dose?: string; schedule?: string }) => post<{ medicine: Medicine }>("/medicines", body),
+    add: (body: { name: string; dose?: string; schedule?: string; info?: MedicineInfo }) => post<{ medicine: Medicine }>("/medicines", body),
+    analyse: (input: { photo?: Blob; name?: string }) => {
+      if (input.photo) {
+        const fd = new FormData();
+        fd.append("photo", input.photo, "medicine.jpg");
+        if (input.name) fd.append("name", input.name);
+        return post<{ analysis: MedicineInfo; disclaimer: string }>("/medicines/analyse", fd);
+      }
+      return post<{ analysis: MedicineInfo; disclaimer: string }>("/medicines/analyse", { name: input.name ?? "" });
+    },
+    info: (id: number | string) => get<{ medicine: Medicine; disclaimer: string }>(`/medicines/${id}/info`),
     addPhoto: (photo: Blob, name = "") => {
       const fd = new FormData();
       fd.append("photo", photo, "medicine.jpg");

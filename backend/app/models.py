@@ -46,13 +46,18 @@ class Medicine(db.Model):
     dose = db.Column(db.String(60), default="")
     schedule = db.Column(db.String(60), default="")
     photo = db.Column(db.String(255), default="")  # file name in uploads/ or /images/... path
+    info = db.Column(db.JSON)                     # side effects + food guide (services/medinfo.py), cached
     created_at = db.Column(db.DateTime, default=now)
 
-    def to_dict(self):
+    def to_dict(self, full=False):
         photo = self.photo
         if photo and not photo.startswith("/"):
             photo = f"/api/uploads/{photo}"
-        return {"id": self.id, "name": self.name, "dose": self.dose, "schedule": self.schedule, "photo": photo or None}
+        out = {"id": self.id, "name": self.name, "dose": self.dose, "schedule": self.schedule, "photo": photo or None,
+               "generic": (self.info or {}).get("generic"), "has_info": bool(self.info)}
+        if full:
+            out["info"] = self.info
+        return out
 
 
 class Scan(db.Model):

@@ -46,6 +46,7 @@ export interface ScanItem {
   outcome: "" | "saved" | "composted";
   image: string | null;
   advice?: Advice[];
+  medicine_notes?: MedicineNote[];
 }
 
 export interface Scan {
@@ -64,6 +65,7 @@ export interface Scan {
   note: string | null;
   advice?: Advice[];
   medicine_count?: number;
+  medicines_pending?: number;
   warn_after_scan?: boolean;
 }
 
@@ -97,6 +99,35 @@ export interface Medicine {
   dose: string;
   schedule: string;
   photo: string | null;
+  generic?: string | null;
+  has_info?: boolean;
+  info?: MedicineInfo | null;
+}
+
+export type FoodVerdict = "avoid" | "limit" | "ok";
+
+export interface MedicineInfo {
+  generic: string;
+  brand: string | null;
+  strength?: string | null;
+  form?: string | null;
+  clues?: string[];
+  confidence?: number;
+  what_for: string | null;
+  common_side_effects: string[];
+  serious_side_effects: string[];
+  foods: Record<string, { verdict: FoodVerdict | null; why: string; source: string | null }>;
+  other_foods: { name: string; verdict: FoodVerdict; why: string }[];
+  tips: string[];
+  source: { kind: "fda" | "ai"; title: string; url: string | null };
+  explained_by_ai: boolean;
+}
+
+export interface MedicineNote {
+  medicine: string;
+  verdict: FoodVerdict;
+  why: string;
+  source: string;
 }
 
 export interface InteractionResult {

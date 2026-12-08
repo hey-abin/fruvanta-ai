@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, Pencil, Pill, Trash2, TriangleAlert, Undo2 } from "lucide-react";
+import Link from "next/link";
+import { Check, ChevronRight, Pencil, Pill, ScanSearch, Trash2, TriangleAlert, Undo2 } from "lucide-react";
 import { api, type Medicine } from "@/lib/api";
 import { useApi } from "@/lib/use-api";
 import { PageHeader } from "@/components/layout/page-header";
@@ -41,7 +42,12 @@ function MedicineRow({ m, onChange }: { m: Row; onChange: (m: Row) => void }) {
         )}
         <div className="min-w-0 flex-1">
           <p className={cn("truncate font-medium", m.removed && "line-through")}>{m.name || "Medicine"}</p>
-          <p className="truncate text-small text-muted">{[m.dose, m.schedule].filter(Boolean).join(" · ") || "Add dose and when you take it"}</p>
+          <p className="truncate text-small text-muted">{[m.generic && m.generic.toLowerCase() !== m.name.toLowerCase() ? m.generic : null, m.dose, m.schedule].filter(Boolean).join(" · ") || "Add dose and when you take it"}</p>
+          {!m.removed && !m.dirty && (
+            <Link href={`/medicines/${m.id}`} className="mt-1 inline-flex min-h-8 items-center gap-1 text-small font-semibold text-primary-text underline-offset-4 hover:underline">
+              Side effects & food guide <ChevronRight aria-hidden className="size-4" />
+            </Link>
+          )}
         </div>
         {m.removed ? (
           <Button size="sm" variant="ghost" icon={Undo2} onClick={() => onChange({ ...m, removed: false })}>
@@ -127,6 +133,19 @@ export default function MedicinesPage() {
     <div>
       <PageHeader title="My medicines" back="/home" />
       <p className="text-muted">We check every scan against these medicines and warn you about food mix-ups.</p>
+      <Link
+        href="/medicines/check"
+        className="card mt-4 flex items-center gap-4 p-4 transition-colors hover:border-primary"
+      >
+        <span className="grid size-12 shrink-0 place-items-center rounded-full bg-primary text-on-primary">
+          <ScanSearch aria-hidden className="size-6" />
+        </span>
+        <span className="flex-1">
+          <span className="block font-heading text-h3 font-semibold">Check any medicine</span>
+          <span className="block text-small text-muted">Scan the box, strip or prescription to see side effects and which foods to avoid.</span>
+        </span>
+        <ChevronRight aria-hidden className="size-5 text-muted" />
+      </Link>
       <div className="mt-4 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:items-start">
         <div>
           {settings && (
