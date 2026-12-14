@@ -8,7 +8,7 @@ It knows 8 fruits (apple, banana, grape, guava, jujube, orange, pomegranate, str
 In the API it is a second opinion next to Gemini vision, and the fallback when every online AI service is down.
 It runs on CPU with `onnxruntime`; no PyTorch is needed. Set `ONNX_MODEL_PATH=off` to disable it.
 
-# Detector (offline multi-item fallback)
+# Detector (built-in multi-item fallback, runs on our server)
 
 `detector.onnx` is [kenantabak/yolo26s-retail-produce-detection-22class-tr](https://huggingface.co/kenantabak/yolo26s-retail-produce-detection-22class-tr)
 (YOLO26s, 22 fruit/vegetable classes, licence CC-BY-4.0 on its model card), used as published (ONNX).

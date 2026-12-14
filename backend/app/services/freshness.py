@@ -3,7 +3,7 @@
 Provider chain (first one that is configured and works wins):
   1. local   – your own Keras EfficientNetB0 at MODEL_PATH, with real Grad-CAM heatmap
   2b. detector + model – when no online AI answers: a Hugging Face YOLO detector (models/detector.onnx) finds
-     each item, the freshness model rates it. Fully offline, no key.
+     each item, the freshness model rates it. Runs on our own server, no outside API or key.
   2. model (+ gemini) – the Hugging Face model hafeezaismail/fruit-freshness-convnext, converted to ONNX
      (models/freshness.onnx, runs on CPU with onnxruntime). Heat map = occlusion map from the model itself.
      When GEMINI_API_KEY is set, Gemini vision runs in parallel to (a) reject photos that are not food,

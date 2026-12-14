@@ -385,8 +385,8 @@ export const MODULES: Module[] = [
   {
     id: "detector",
     icon: "Boxes",
-    title: "Offline object detector",
-    short: "Finds several fruits in one photo when no online AI is available.",
+    title: "Built-in object detector",
+    short: "Runs on our own server and finds several fruits in one photo when no online AI service answers; no outside API needed.",
     input: ["The scan photo, only when Gemini and the backup AI both fail"],
     stages: [
       {
@@ -483,7 +483,7 @@ export const MODULES: Module[] = [
           { t: "1st: main Gemini model (gemini-3.5-flash-lite)." },
           { t: "2nd: other Gemini models (gemini-3.5-flash, gemini-flash-latest)." },
           { t: "3rd: backup vision model through an OpenAI-style API (Qwen3-VL-8B by default)." },
-          { t: "4th (scans only): our offline detector + freshness model (modules 3 and 4)." },
+          { t: "4th (scans only): our built-in detector + freshness model, run on our own server (modules 3 and 4)." },
         ],
         by: "Plain Python (gemini._call)",
       },
