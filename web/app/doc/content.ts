@@ -420,7 +420,7 @@ export const SETUP: SetupStep[] = [
   },
   {
     title: "Clone the project",
-    text: "Open a terminal in the folder where you keep projects and download the code.",
+    text: "The repository is private: the owner must first add your GitHub account as a collaborator (repo Settings → Collaborators), and Git will ask you to sign in. Then open a terminal in the folder where you keep projects and download the code.",
     all: ["git clone https://github.com/hey-abin/fruvanta-ai.git", "cd fruvanta-ai"],
   },
   {
