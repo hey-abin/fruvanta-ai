@@ -181,12 +181,36 @@ def _jpeg_part(img: Image.Image, side=768):
     return {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(buf.getvalue()).decode()}}
 
 
+def _days_left(value, status):
+    """Expiry agent input from the vision answer, kept consistent with the freshness status."""
+    if status == "spoiled":
+        return 0
+    try:
+        days = int(round(float(value)))
+    except (TypeError, ValueError):
+        return None
+    days = max(0, min(days, 30))
+    return min(days, 2) if status == "soon" else max(days, 1)
+
+
+def _storage(value):
+    if not isinstance(value, dict):
+        return None
+    place = str(value.get("place") or "").lower().strip()
+    tip = " ".join(str(value.get("tip") or "").split())[:140]
+    if place not in ("room", "fridge", "freezer") or not tip:
+        return None
+    return {"place": place, "tip": tip}
+
+
 def detect_foods(cfg, img: Image.Image, known: list[str], max_items=12):
     """Recognition agent (vision LLM): find every fruit/vegetable in the photo.
 
-    Returns {"is_food": bool, "items": [{food, label, status, confidence, box}]} or None when Gemini fails.
-    food is one of `known`, or None for produce we do not track (label still says what it is).
+    Returns {"is_food": bool, "items": [{food, label, status, confidence, box, days_left, storage}]} or None
+    when Gemini fails. food is one of `known`, or None for produce we do not track (label still says what it is).
     box is (x0, y0, x1, y1) as fractions of the image size.
+    The same answer also feeds the Expiry agent (days_left: how long this item, as seen, stays good) and the
+    Storage agent (storage: {place, tip}). Either is None when the AI did not give a usable value.
     """
     prompt = (
         "You check fruit and vegetables for a family food app. Find every separate fruit or vegetable in the photo "
@@ -194,9 +218,13 @@ def detect_foods(cfg, img: Image.Image, known: list[str], max_items=12):
         f"Known food keys: {', '.join(known)}. "
         'Return JSON {"items": [{"label": short English name, "food": a known key or "other", '
         '"status": "fresh" | "soon" | "spoiled", "confidence": number 0-100, '
-        '"box_2d": [ymin, xmin, ymax, xmax] scaled 0-1000}]}. '
+        '"box_2d": [ymin, xmin, ymax, xmax] scaled 0-1000, '
+        '"days_left": whole days this item, as it looks now, stays good to eat when stored the best way '
+        '(0 if spoiled), "storage": {"place": "room" | "fridge" | "freezer", '
+        '"tip": one short sentence on how to store this item now}}]}. '
         "fresh = good for a few more days; soon = ripe, soft, spotty or wilting, eat today or tomorrow; "
-        "spoiled = mould, rot, leaking or black, do not eat. Return an empty list if there is no fruit or vegetable."
+        "spoiled = mould, rot, leaking or black, do not eat. Judge days_left from what you see (ripeness, spots, "
+        "softness), not from a generic table. Return an empty list if there is no fruit or vegetable."
     )
     data, source = _call(cfg, [_jpeg_part(img, 1024), {"text": prompt}], timeout=40, with_source=True)
     if isinstance(data, list):
@@ -224,5 +252,6 @@ def detect_foods(cfg, img: Image.Image, known: list[str], max_items=12):
                     box = (x0, y0, x1, y1)
             except (TypeError, ValueError):
                 pass
-        items.append({"food": food, "label": label, "status": status, "confidence": conf or 80.0, "box": box})
+        items.append({"food": food, "label": label, "status": status, "confidence": conf or 80.0, "box": box,
+                      "days_left": _days_left(it.get("days_left"), status), "storage": _storage(it.get("storage"))})
     return {"is_food": bool(items), "items": items, "source": source}

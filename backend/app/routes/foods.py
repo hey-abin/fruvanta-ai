@@ -22,9 +22,22 @@ def _own(model, id_):
 
 
 # ------------------------------------------------------------------ advice (Expiry, Storage, Utilization, Nutrition agents)
-def advice_for(food_key, status):
+PLACE_TITLE = {"room": "Keep at room temperature", "fridge": "Keep in the fridge", "freezer": "Freeze it"}
+
+
+def shelf_days(it):
+    """Expiry agent: the AI's estimate for this item from the photo; the shelf table when no AI answer is there."""
+    days = it.get("days_left") if isinstance(it, dict) else None
+    if isinstance(days, int) and not isinstance(days, bool):
+        return days
+    return FOODS[it["food"]]["shelf"][it["status"]]
+
+
+def advice_for(food_key, status, item=None):
     f = FOODS[food_key]
-    days = f["shelf"][status]
+    days = shelf_days({**(item or {}), "food": food_key, "status": status})
+    ai_store = (item or {}).get("storage")
+    storage = (PLACE_TITLE[ai_store["place"]], ai_store["tip"]) if ai_store else f["storage"]
     recipe = min((r for r in RECIPES if food_key in r["uses"]), key=lambda r: r["minutes"], default=None)
     nut = f["highlight"]
     nut_label = NUTRIENTS[nut]["label"]
@@ -44,7 +57,7 @@ def advice_for(food_key, status):
     remind = WEEKDAYS[(now() + timedelta(days=max(days - 1, 0))).weekday()]
     expiry_title = "Use today" if days == 0 else f"Use within {days} day{'s' if days != 1 else ''}"
     return [
-        {"kind": "storage", "label": "Storage", "title": f["storage"][0], "text": f["storage"][1]},
+        {"kind": "storage", "label": "Storage", "title": storage[0], "text": storage[1]},
         {"kind": "expiry", "label": "Expiry", "title": expiry_title, "text": f"We will remind you on {remind}."},
         {"kind": "recipe", "label": "Recipe idea", "title": (recipe or {}).get("title", "Eat it fresh"),
          "text": f"Ready in {recipe['minutes']} minutes with {' and '.join(n.lower() for n in recipe['needs'][1:3]) or 'what you have'}." if recipe else "Great as a snack.",
@@ -57,12 +70,13 @@ def advice_for(food_key, status):
 def scan_payload(scan):
     out = scan.to_dict()
     if scan.food:
-        out["advice"] = advice_for(scan.food, scan.status)
+        head = next((it for it in scan.item_list() if it.get("food") == scan.food and it.get("status") == scan.status), None)
+        out["advice"] = advice_for(scan.food, scan.status, head)
         out["status_word"] = STATUS_WORD[scan.status]
     meds = Medicine.query.filter_by(user_id=g.user.id).all()
     for it in out["items"]:
         if it["tracked"]:
-            it["advice"] = advice_for(it["food"], it["status"])
+            it["advice"] = advice_for(it["food"], it["status"], it)
             it["medicine_notes"] = medinfo.food_notes(it["food"], meds)
     out["medicine_count"] = len(meds)
     pending = [m.id for m in meds if not m.info and m.name != "Medicine photo"]
@@ -127,7 +141,7 @@ def _store_items(scan, items):
 
 
 def _save_item(scan, it, qty):
-    days = FOODS[it["food"]]["shelf"][it["status"]]
+    days = shelf_days(it)
     conf = it.get("confidence") or 0
     item = FoodItem.query.filter_by(user_id=g.user.id, food=it["food"], state="active").first()
     if item:

@@ -16,6 +16,7 @@ import {
   Salad,
   ScanLine,
   ShieldCheck,
+  Terminal,
   UserRound,
   WifiOff,
   Wrench,
@@ -23,12 +24,12 @@ import {
 } from "lucide-react";
 import { Logo } from "@/components/layout/logo";
 import { cn } from "@/lib/cn";
-import { GLOSSARY, MODULES, NOT_IN_DB, OVERVIEW, PARTS, TABLES, type Kind, type Module, type Node, type Stage, type Step } from "./content";
+import { GLOSSARY, MODULES, NOT_IN_DB, OVERVIEW, PARTS, SETUP, TABLES, type Kind, type Module, type Node, type SetupStep, type Stage, type Step } from "./content";
 
 // Public, but not linked from the app and kept out of search engines.
 export const metadata: Metadata = {
   title: "How it works",
-  description: "Every Fruvanta AI module: input, algorithm, the steps inside it, and output.",
+  description: "Every Fruvanta AI module in simple steps, and how to run the project on your own computer.",
   robots: { index: false, follow: false },
 };
 
@@ -40,8 +41,8 @@ const ICONS: Record<string, LucideIcon> = {
 
 const KIND: Record<Kind, { box: string; tag: string; word: string }> = {
   in: { box: "border-info bg-info-soft", tag: "text-info-text", word: "Input" },
-  step: { box: "border-line bg-card", tag: "text-muted", word: "Algorithm" },
-  ai: { box: "border-accent bg-accent-soft", tag: "text-main", word: "Learned model" },
+  step: { box: "border-line bg-card", tag: "text-muted", word: "Code" },
+  ai: { box: "border-accent bg-accent-soft", tag: "text-main", word: "AI" },
   store: { box: "border-primary bg-primary-soft", tag: "text-primary-text", word: "Data store" },
   out: { box: "border-fresh bg-fresh-soft", tag: "text-fresh-text", word: "Output" },
 };
@@ -208,6 +209,42 @@ function ModuleCard({ m, n }: { m: Module; n: number }) {
   );
 }
 
+function Commands({ label, lines }: { label: string; lines: string[] }) {
+  return (
+    <div className="mt-2">
+      <p className="text-xsmall font-semibold text-muted">{label}</p>
+      <pre className="mt-1 overflow-x-auto rounded-[10px] bg-[#1f2a24] px-3 py-2 text-[13px] leading-relaxed text-[#e8f3ec]">
+        <code>{lines.join("\n")}</code>
+      </pre>
+    </div>
+  );
+}
+
+function SetupCard({ s, n }: { s: SetupStep; n: number }) {
+  return (
+    <li className="card flex gap-3 p-4">
+      <span className="grid size-8 shrink-0 place-items-center rounded-full bg-primary font-semibold text-on-primary">{n}</span>
+      <div className="min-w-0 flex-1">
+        <h3 className="font-heading text-h3 font-semibold leading-snug">{s.title}</h3>
+        <p className="text-small text-muted">
+          {s.text}
+          {s.link && (
+            <>
+              {" "}
+              <a href={s.link.href} target="_blank" rel="noreferrer" className="font-semibold text-primary-text underline">
+                {s.link.label}
+              </a>
+            </>
+          )}
+        </p>
+        {s.all && <Commands label="Windows and Mac" lines={s.all} />}
+        {s.win && <Commands label="Windows (Command Prompt or VS Code terminal)" lines={s.win} />}
+        {s.mac && <Commands label="Mac" lines={s.mac} />}
+      </div>
+    </li>
+  );
+}
+
 /** user in the middle, its tables around it; food_item has its own children. */
 function TableMap() {
   const box = "rounded-[10px] border-2 border-primary bg-primary-soft px-3 py-1.5 text-small font-semibold";
@@ -249,9 +286,9 @@ export default function DocPage() {
           <p className="font-semibold text-primary-text">Project documentation · for students</p>
           <h1 className="font-heading text-h1 font-bold lg:text-display">How Fruvanta AI works</h1>
           <p className="mt-3 max-w-3xl text-body-lg text-muted">
-            Each module is shown the same way: <strong className="text-main">input</strong> → the{" "}
-            <strong className="text-main">algorithm</strong> → the steps inside it, and the steps inside those →{" "}
-            <strong className="text-main">output</strong>. At the end of each module we say which tool or AI service runs it.
+            Each module is shown the same way: <strong className="text-main">input</strong> → a few simple{" "}
+            <strong className="text-main">stages</strong> → <strong className="text-main">output</strong>, and which tool or AI runs
+            each stage. At the bottom you will find how to run the project on your own computer.
           </p>
         </header>
 
@@ -277,15 +314,10 @@ export default function DocPage() {
             <ul className="mt-2 flex flex-wrap gap-2 text-xsmall">
               {(Object.keys(KIND) as Kind[]).map((k) => (
                 <li key={k} className={cn("rounded-full border-2 px-2.5 py-0.5 font-medium", KIND[k].box)}>
-                  {{ in: "Input: what goes in", step: "Algorithm: fixed steps written in code", ai: "Learned model: a neural network trained on examples", store: "Data store: saved data", out: "Output: what comes out" }[k]}
+                  {{ in: "Input: what goes in", step: "Code: fixed steps written in Python", ai: "AI: a trained model (Gemini, ConvNeXt or YOLO)", store: "Data store: saved data", out: "Output: what comes out" }[k]}
                 </li>
               ))}
             </ul>
-            <p className="mt-3 text-muted">
-              Numbered steps go deeper: <span className="rounded-md bg-primary px-1.5 font-mono text-[11px] text-on-primary">1</span> is a step,{" "}
-              <span className="rounded-md bg-primary-soft px-1.5 font-mono text-[11px] text-primary-text">1.1</span> is a step inside it, and{" "}
-              <span className="rounded-md bg-subtle px-1.5 font-mono text-[11px]">1.1.1</span> is a step inside that.
-            </p>
           </div>
         </section>
 
@@ -312,6 +344,12 @@ export default function DocPage() {
               <a href="#tables" className="flex min-h-12 items-center gap-3 rounded-[12px] border border-line bg-card px-3 py-2 hover:border-primary">
                 <Database aria-hidden className="size-5 shrink-0 text-primary-text" />
                 <span className="text-small font-medium">Database tables</span>
+              </a>
+            </li>
+            <li>
+              <a href="#setup" className="flex min-h-12 items-center gap-3 rounded-[12px] border border-line bg-card px-3 py-2 hover:border-primary">
+                <Terminal aria-hidden className="size-5 shrink-0 text-primary-text" />
+                <span className="text-small font-medium">Run it on your computer</span>
               </a>
             </li>
           </ol>
@@ -398,9 +436,31 @@ export default function DocPage() {
           </dl>
         </section>
 
+        {/* ------------------------------------------------ setup */}
+        <section id="setup" aria-labelledby="setup-h" className="mt-12 scroll-mt-6">
+          <h2 id="setup-h" className="font-heading text-h2 font-bold">
+            5. Run it on your own computer
+          </h2>
+          <p className="mt-1 max-w-3xl text-muted">
+            Follow these steps in order. Type each command in a terminal and press Enter. Where Windows and Mac differ, both are shown.
+          </p>
+          <ol className="mt-4 space-y-3">
+            {SETUP.map((s, i) => (
+              <SetupCard key={s.title} s={s} n={i + 1} />
+            ))}
+          </ol>
+          <div className="card mt-4 p-4 text-small">
+            <p className="font-semibold">If something goes wrong</p>
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-muted">
+              <li>“command not found”: close the terminal and open a new one after installing, so it sees the new program.</li>
+              <li>Port already in use: another copy is still running. Press Ctrl+C in its terminal, or restart VS Code.</li>
+              <li>The app shows “No internet”: the API server (step 8) is not running.</li>
+            </ul>
+          </div>
+        </section>
+
         <p className="mt-10 text-center text-small text-muted">
-          Gemini is Google&apos;s model; Google has not published its exact design. The transformer steps shown are the standard method such
-          models use. Fruvanta gives general food and medicine information, not medical advice.
+          Fruvanta gives general food and medicine information, not medical advice.
         </p>
       </div>
     </div>

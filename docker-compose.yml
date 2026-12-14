@@ -2,15 +2,14 @@
 # App: http://localhost:3000   API: http://localhost:5001/api/health
 services:
   db:
-    image: mysql:8.4
+    image: postgres:17
     environment:
-      MYSQL_DATABASE: fruvanta
-      MYSQL_USER: fruvanta
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-fruvanta-dev-password}
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-fruvanta-root-dev}
-    volumes: [dbdata:/var/lib/mysql]
+      POSTGRES_DB: fruvanta
+      POSTGRES_USER: fruvanta
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fruvanta-dev-password}
+    volumes: [dbdata:/var/lib/postgresql/data]
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      test: ["CMD", "pg_isready", "-U", "fruvanta", "-d", "fruvanta"]
       interval: 5s
       retries: 20
 
@@ -18,7 +17,7 @@ services:
     build: ./backend
     env_file: [./backend/.env]
     environment:
-      DATABASE_URL: mysql+pymysql://fruvanta:${MYSQL_PASSWORD:-fruvanta-dev-password}@db:3306/fruvanta
+      DATABASE_URL: postgresql://fruvanta:${POSTGRES_PASSWORD:-fruvanta-dev-password}@db:5432/fruvanta
     volumes: [uploads:/app/uploads]
     depends_on:
       db: { condition: service_healthy }

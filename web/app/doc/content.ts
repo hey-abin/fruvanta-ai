@@ -1,7 +1,7 @@
 /**
  * Content of the public /doc page (not linked from the app).
- * Written for students: input -> algorithm (steps -> sub-steps -> sub-sub-steps) -> output,
- * and only at the end, which tool or service runs that algorithm.
+ * Written for students: input -> a few simple stages -> output, and which tool runs each stage.
+ * The SETUP list at the end explains how to run the project on your own computer.
  * Keep it in step with backend/app: every number here comes from the code.
  */
 
@@ -45,46 +45,8 @@ export const PARTS = [
   { name: "API server", where: "Python + Flask, on Render", text: "Checks who you are, runs the algorithms, reads and writes the database." },
   { name: "Database", where: "PostgreSQL, on Neon", text: "Six tables: users, medicines, scans, foods, food history, reminders." },
   { name: "Learned models", where: "AI", text: "A vision-language transformer (Gemini), a ConvNeXt image classifier and a YOLO object detector." },
-  { name: "Rules and data", where: "hand-checked", text: "Shelf life, recipes, USDA nutrition values and food–medicine rules from FDA / MedlinePlus." },
+  { name: "Checked data", where: "backup and facts", text: "USDA nutrition values, food–medicine safety rules, built-in recipes and a shelf-life table used when the AI is down." },
   { name: "openFDA", where: "US FDA, free API", text: "Official drug labels, used as the source for side effects." },
-];
-
-// Shared explanation of a vision-language transformer, reused by the scan and medicine modules.
-const VLM_STEPS: Node[] = [
-  {
-    t: "Image encoding (vision transformer)",
-    sub: [
-      { t: "Cut the image into small square patches (a grid of tiles)." },
-      { t: "Turn each patch into a list of numbers (a vector) with a learned linear layer." },
-      { t: "Add a position code to each vector, so the model knows where the patch was." },
-      {
-        t: "Self-attention layers, repeated many times:",
-        sub: [
-          { t: "Each patch makes three vectors: a query, a key and a value." },
-          { t: "Score = query of this patch · key of every other patch (dot product)." },
-          { t: "Softmax turns the scores into weights that add up to 1." },
-          { t: "New patch vector = weighted sum of all value vectors, then a small feed-forward network." },
-        ],
-      },
-      { t: "Result: image tokens that describe colours, shapes and objects." },
-    ],
-  },
-  {
-    t: "Text encoding",
-    sub: [
-      { t: "Our instructions are split into tokens (word pieces)." },
-      { t: "Each token becomes a vector from a lookup table (embedding)." },
-    ],
-  },
-  {
-    t: "Decoding the answer, one token at a time (autoregressive)",
-    sub: [
-      { t: "The transformer reads image tokens + text tokens together." },
-      { t: "It gives a score for every possible next token (logits)." },
-      { t: "Softmax with temperature 0.4 makes probabilities; one token is picked." },
-      { t: "The token is added to the answer and the loop repeats until the JSON is closed." },
-    ],
-  },
 ];
 
 export const MODULES: Module[] = [
@@ -93,833 +55,405 @@ export const MODULES: Module[] = [
     id: "account",
     icon: "UserRound",
     title: "Sign up and log in",
-    short: "Makes your account and keeps you logged in without ever saving your real password.",
-    input: ["Name, email, password", "Or a Google sign-in token (JWT)", "Optional: medicines you take"],
+    short: "Makes your account and keeps you logged in, without ever saving your real password.",
+    input: ["Name, email, password", "Optional: medicines you take"],
     stages: [
       {
-        algo: "Input validation (regular expression)",
+        algo: "Check the details",
         kind: "step",
-        idea: "Reject bad data before it reaches the database.",
+        idea: "Stop bad data before it reaches the database.",
         steps: [
-          { t: "Trim spaces and make the email lower-case." },
-          { t: "Match the email against a pattern like something@something.something." },
-          { t: "Check the password has at least 6 characters." },
-          { t: "Look up the email in the user table; if it exists, stop with 'already has an account'." },
+          { t: "The email must look like name@site.com, and the password needs at least 6 characters." },
+          { t: "If the email already has an account, say so." },
         ],
-        by: "Python re module in the Flask route",
+        by: "Flask route in Python",
       },
       {
-        algo: "scrypt password hashing",
+        algo: "Password hashing (scrypt)",
         kind: "step",
-        idea: "A one-way, memory-hard function: easy to check a password, very hard to reverse or guess.",
+        idea: "Save a one-way scramble of the password, never the password itself.",
         steps: [
-          { t: "Make a random salt (16 characters), different for every user." },
-          {
-            t: "Run scrypt(password, salt) with N = 32768, r = 8, p = 1:",
-            sub: [
-              { t: "PBKDF2-HMAC-SHA256 stretches password + salt into a long block of bytes." },
-              {
-                t: "ROMix (the memory-hard part):",
-                sub: [
-                  { t: "Fill memory with 32,768 blocks, each made by mixing the last one (Salsa20/8 BlockMix)." },
-                  { t: "Then jump around 32,768 times, reading blocks at positions decided by the data itself, mixing again." },
-                  { t: "This needs about 32 MB of memory per guess, which makes mass guessing slow and costly." },
-                ],
-              },
-              { t: "PBKDF2 again squeezes the result into the final hash." },
-            ],
-          },
-          { t: "Save 'scrypt:32768:8:1$salt$hash' in password_hash. The real password is thrown away." },
-          { t: "At log-in: hash what you typed with the saved salt and compare in constant time." },
+          { t: "Mix the password with a random salt and scramble it with scrypt." },
+          { t: "At log-in, scramble the typed password the same way and compare." },
         ],
-        by: "Werkzeug security (generate_password_hash / check_password_hash)",
+        by: "Werkzeug (Python)",
       },
       {
-        algo: "Google ID-token check (JWT verification)",
-        kind: "step",
-        idea: "Prove the Google token is real and was made for our app.",
+        algo: "Signed session cookie",
+        kind: "store",
+        idea: "Remember who you are between pages.",
         steps: [
-          { t: "The browser gets a signed token (JWT: header.payload.signature) from Google." },
-          { t: "We send it to Google's tokeninfo service, which checks the RS256 signature and expiry." },
-          { t: "We check aud = our client id, iss = accounts.google.com, email_verified = true." },
-          { t: "Find the user by email, or create one with a random password." },
+          { t: "After log-in the browser gets a cookie with your user id, signed with a secret key." },
+          { t: "Every request checks the signature, so nobody can fake another user." },
         ],
-        by: "Google Identity Services + Google tokeninfo",
-      },
-      {
-        algo: "Signed session cookie (HMAC)",
-        kind: "step",
-        idea: "Keep you logged in; nobody can change the user id inside the cookie.",
-        steps: [
-          { t: "Put {uid: your id} into the session." },
-          {
-            t: "Sign it:",
-            sub: [
-              { t: "Turn it into JSON, then base64 text, and add a timestamp." },
-              { t: "Make a signature with HMAC using the server's secret key." },
-              { t: "Cookie = data.timestamp.signature (HttpOnly, SameSite=Lax)." },
-            ],
-          },
-          { t: "On every request: recompute the signature; if it does not match, you are logged out." },
-        ],
-        by: "Flask sessions (itsdangerous)",
+        by: "Flask session",
       },
     ],
-    output: ["A new row in the user table", "A signed session cookie", "Medicines queued for the medicine check (module 8)"],
-    tools: ["Werkzeug scrypt for passwords", "Flask signed cookies for sessions", "Google tokeninfo for Google sign-in"],
-    files: ["backend/app/routes/auth.py", "backend/app/models.py"],
+    output: ["You are logged in", "A new row in the user table"],
+    tools: ["Werkzeug scrypt for passwords", "Flask signed cookies for sessions"],
+    files: ["backend/app/routes/auth.py"],
     tables: ["user", "medicine"],
   },
-
   // ---------------------------------------------------------------- 2
   {
     id: "scan",
     icon: "ScanLine",
-    title: "Food scan: find every fruit and vegetable",
-    short: "One photo in; every item with fresh / use soon / spoiled, how sure we are, and where it is.",
-    input: ["A photo (JPG, PNG, WEBP, HEIC) of one item or a whole basket"],
+    title: "Food scan (the main AI agent)",
+    short: "One photo → every fruit and vegetable, how fresh it is, how many days it has left and how to store it.",
+    input: ["A photo from the camera or gallery"],
     stages: [
       {
-        algo: "Image preprocessing",
+        algo: "Prepare the photo",
         kind: "step",
-        idea: "Make every photo the same shape and size before any AI sees it.",
+        idea: "Make the photo small and upright so the AI reads it fast.",
         steps: [
-          { t: "Read the EXIF orientation tag and rotate the pixels so the photo is upright." },
-          { t: "Convert to RGB (3 colour channels, no transparency)." },
-          { t: "Shrink so the longest side is 1024 px (keeps the aspect ratio)." },
-          {
-            t: "JPEG-encode at quality 85, then base64 text so it can travel in JSON:",
-            sub: [
-              { t: "Split into 8 × 8 pixel blocks." },
-              { t: "Discrete cosine transform (DCT) turns each block into frequencies." },
-              { t: "Quantisation drops tiny details the eye does not see; the rest is compressed." },
-            ],
-          },
+          { t: "Turn it the right way up and shrink it to at most 1024 px." },
+          { t: "Save it as JPEG and attach it to the AI request." },
         ],
-        by: "Pillow (Python imaging library)",
+        by: "Pillow (Python)",
       },
       {
-        algo: "Open-vocabulary object detection with a vision-language transformer",
+        algo: "Gemini vision: one call, all the answers",
         kind: "ai",
-        idea: "A model that sees the photo and writes, in JSON, each item's name, freshness and box.",
+        idea: "A vision-language AI looks at the photo and answers in JSON.",
         steps: [
-          ...VLM_STEPS,
           {
-            t: "Reading the JSON answer",
+            t: "For every item it gives:",
             sub: [
-              { t: "Remove ``` code fences and parse the JSON." },
-              { t: "box_2d = [ymin, xmin, ymax, xmax] on a 0–1000 scale → divide by 1000 → fractions of the photo." },
-              { t: "food must be one of our 9 keys; anything else becomes 'not tracked' (still shown)." },
-              { t: "status must be fresh / soon / spoiled; confidence is kept between 0 and 100." },
+              { t: "the name and a box around it" },
+              { t: "freshness: fresh, eat soon or spoiled, with how sure it is" },
+              { t: "days left before it goes bad, judged from how it looks" },
+              { t: "where to keep it (room, fridge or freezer) and one storage tip" },
             ],
           },
+          { t: "We check the answer: spoiled means 0 days, eat soon means at most 2 days." },
+          { t: "If Gemini is busy, a backup model runs instead (module 3)." },
         ],
-        by: "Google Gemini (gemini-3.5-flash-lite), with backup models: see module 5",
+        by: "Google Gemini (Flash-Lite), backup models in module 3",
       },
       {
-        algo: "Second opinion: crop + CNN classification",
+        algo: "Second opinion: ConvNeXt-Tiny",
         kind: "ai",
-        idea: "Cut each box out and let our own freshness model rate it again.",
+        idea: "Our own freshness model checks each item again.",
         steps: [
-          { t: "Crop the photo to each item's box." },
-          { t: "Run the ConvNeXt freshness classifier on the crop (all its steps are in module 3)." },
-          { t: "Get the food it sees, its rot score and confidence." },
+          { t: "Cut out each item using its box and ask the ConvNeXt-Tiny model: fresh or rotten?" },
+          { t: "If both agree, confidence goes up. If they disagree, confidence goes down." },
         ],
-        by: "Our ConvNeXt-Tiny model in ONNX Runtime",
+        by: "ConvNeXt-Tiny (ONNX Runtime, on our server)",
       },
       {
-        algo: "Ensemble agreement rule",
+        algo: "Result picture",
         kind: "step",
-        idea: "Two different models agreeing is stronger evidence; disagreeing means less sure.",
-        steps: [
-          { t: "Use the second opinion only if it saw the same food with top probability ≥ 0.3." },
-          { t: "They agree if the status is the same, or one says fresh and the other use soon." },
-          {
-            t: "Adjust confidence:",
-            sub: [
-              { t: "Agree → max(AI confidence, average of both + 5), at most 99." },
-              { t: "Disagree → at most 72, so the app never sounds too sure." },
-            ],
-          },
-        ],
-        by: "Plain Python (merge_item)",
-      },
-      {
-        algo: "Reading-order sort",
-        kind: "step",
-        idea: "Number the items like you read a page.",
-        steps: [
-          { t: "Put each item in one of 4 rows by the height of its centre." },
-          { t: "Inside a row, sort by the left edge. Item 1 is top-left." },
-          { t: "The scan's main item (for Home) is the most urgent one: spoiled, then use soon, then fresh." },
-        ],
-        by: "Plain Python (_order)",
-      },
-      {
-        algo: "Box-weighted saliency heat map",
-        kind: "step",
-        idea: "Show 'where the AI looked' as warm colours over the photo.",
-        steps: [
-          { t: "Start with a weight of 1 inside every box and 0 outside." },
-          {
-            t: "Make it sharper:",
-            sub: [
-              { t: "Foreground mask: take the median colour of the border; pixels far from it are the object." },
-              { t: "weight × (0.5 + 0.5 × foreground + 0.3 × colour saturation)." },
-            ],
-          },
-          { t: "Gaussian blur so it looks smooth, then scale it to 0–1." },
-          { t: "Jet colour map: low = blue, middle = green, high = red; blend 25–60 % over the photo." },
-          { t: "Draw a box and a numbered circle on each item, coloured by status." },
-        ],
-        by: "NumPy + Pillow (annotate)",
+        idea: "Show the user what was found.",
+        steps: [{ t: "Draw a coloured box on each item: green fresh, orange eat soon, red spoiled." }],
+        by: "Pillow (Python)",
       },
     ],
-    output: [
-      "Items: number, name, status, confidence %, box",
-      "The heat-map photo",
-      "Per item: storage tip, use-by days, a recipe, a nutrient",
-      "Warnings for your medicines (module 9)",
-    ],
-    tools: [
-      "Google Gemini 3.5 Flash-Lite (a vision-language LLM) finds and rates the items.",
-      "Our own ConvNeXt model (from Hugging Face) gives the second opinion.",
-      "Pillow and NumPy prepare the photo and draw the heat map.",
-    ],
-    files: ["backend/app/services/freshness.py", "backend/app/services/gemini.py", "backend/app/routes/foods.py"],
+    output: ["Each item with freshness, confidence, days left and a storage tip", "The photo with coloured boxes"],
+    tools: ["Google Gemini finds and judges every item in one call.", "ConvNeXt-Tiny gives a second opinion on freshness."],
+    files: ["backend/app/services/gemini.py (detect_foods)", "backend/app/services/freshness.py (predict)"],
     tables: ["scan"],
   },
-
   // ---------------------------------------------------------------- 3
   {
-    id: "freshness",
-    icon: "Apple",
-    title: "Freshness classifier (our own model)",
-    short: "A convolutional neural network that says which fruit it is and how rotten it looks.",
-    input: ["One photo, or one crop of a fruit from the scan"],
-    stages: [
-      {
-        algo: "Image normalisation",
-        kind: "step",
-        idea: "Give the network pictures exactly like the ones it learned from.",
-        steps: [
-          { t: "Resize so the short side is 256 px (bicubic: each new pixel blends a 4 × 4 neighbourhood)." },
-          { t: "Cut out the centre 224 × 224 square." },
-          { t: "Divide every value by 255 → numbers from 0 to 1." },
-          { t: "For each colour: (value − mean) ÷ spread, using ImageNet numbers (R 0.485/0.229, G 0.456/0.224, B 0.406/0.225)." },
-          { t: "Re-order to channels × height × width: a 1 × 3 × 224 × 224 array." },
-        ],
-        by: "NumPy + Pillow",
-      },
-      {
-        algo: "ConvNeXt-Tiny convolutional neural network",
-        kind: "ai",
-        idea: "Stacked filters learn edges, then textures (spots, mould), then whole fruits.",
-        steps: [
-          { t: "Stem: a 4 × 4 convolution with stride 4 makes a 56 × 56 grid of 96 numbers each." },
-          {
-            t: "4 stages with 3, 3, 9 and 3 blocks (96 → 192 → 384 → 768 channels). Each block:",
-            sub: [
-              { t: "7 × 7 depthwise convolution: each channel looks at its neighbours (texture and shape)." },
-              { t: "Layer normalisation keeps numbers in a steady range." },
-              { t: "1 × 1 convolution expands to 4× channels → GELU activation → 1 × 1 convolution back." },
-              { t: "Layer scale + residual: add the block's input back, so learning stays stable." },
-            ],
-          },
-          { t: "Between stages: normalise + 2 × 2 convolution with stride 2 halves the grid (56 → 28 → 14 → 7)." },
-          { t: "Head: average the 7 × 7 grid (global average pool) → normalise → linear layer 768 → 16 scores." },
-          { t: "Softmax: e^score ÷ sum of all e^score → 16 probabilities that add to 1." },
-        ],
-        by: "ONNX Runtime on the server's CPU",
-      },
-      {
-        algo: "Int8 dynamic quantisation",
-        kind: "step",
-        idea: "Make the model 4× smaller and faster with almost the same answers.",
-        steps: [
-          { t: "Each weight (a 32-bit decimal) is stored as an 8-bit integer + a scale and zero point." },
-          { t: "At run time, activations are converted to 8 bits on the fly for fast integer maths." },
-          { t: "Result: a 28 MB file that runs in well under a second on a small server." },
-        ],
-        by: "ONNX Runtime quantize_dynamic (done once, scripts/export_onnx.py)",
-      },
-      {
-        algo: "Decision rule: rot score → status",
-        kind: "step",
-        idea: "Turn 16 probabilities into one food and one status.",
-        steps: [
-          { t: "Classes are fresh_x and rotten_x for apple, banana, grape, guava, jujube, orange, pomegranate, strawberry." },
-          { t: "For each fruit: mass = p(fresh) + p(rotten). The fruit with the biggest mass wins." },
-          { t: "Rot score = p(rotten) ÷ mass." },
-          {
-            t: "Status:",
-            sub: [{ t: "Rot score ≥ 0.60 → spoiled" }, { t: "≥ 0.25 → use soon" }, { t: "else → fresh" }],
-          },
-          { t: "Confidence = mass × (1 − rot) if fresh, × rot if spoiled, × 0.75 if use soon." },
-        ],
-        by: "Plain Python (onnx_predict)",
-      },
-      {
-        algo: "Occlusion sensitivity map",
-        kind: "step",
-        idea: "Hide one part of the photo at a time; if the answer drops a lot, that part mattered.",
-        steps: [
-          { t: "Split the 224 × 224 input into a 5 × 5 grid (25 cells)." },
-          { t: "Make 25 copies; in copy k, set cell k to 0 (the average colour)." },
-          { t: "Run all copies through the network in batches of 16." },
-          { t: "Drop = original probability − probability with that cell hidden." },
-          { t: "Scale up to the photo size, blur, colour with the jet map. (Used when only this model runs.)" },
-        ],
-        by: "NumPy + ONNX Runtime (occlusion_heatmap)",
-      },
-    ],
-    output: ["Food name", "Status (fresh / use soon / spoiled)", "Confidence %", "Rot score", "Heat map"],
-    tools: [
-      "Model: hafeezaismail/fruit-freshness-convnext on Hugging Face (Apache-2.0), converted to ONNX.",
-      "ONNX Runtime runs it inside our API server; no internet needed.",
-    ],
-    files: ["backend/app/services/freshness.py", "backend/models/freshness.onnx", "backend/scripts/export_onnx.py"],
-  },
-
-  // ---------------------------------------------------------------- 4
-  {
-    id: "detector",
-    icon: "Boxes",
-    title: "Built-in object detector",
-    short: "Runs on our own server and finds several fruits in one photo when no online AI service answers; no outside API needed.",
-    input: ["The scan photo, only when Gemini and the backup AI both fail"],
-    stages: [
-      {
-        algo: "Letterbox resize",
-        kind: "step",
-        idea: "Fit any photo into a 512 × 512 square without stretching it.",
-        steps: [
-          { t: "Scale = 512 ÷ longest side; resize with bilinear blending." },
-          { t: "Paste in the centre of a grey (114, 114, 114) square; remember the padding." },
-          { t: "Divide by 255 and re-order to 1 × 3 × 512 × 512." },
-        ],
-        by: "Pillow + NumPy",
-      },
-      {
-        algo: "YOLO one-stage object detector",
-        kind: "ai",
-        idea: "'You Only Look Once': one pass predicts boxes and classes for the whole image.",
-        steps: [
-          {
-            t: "Backbone: convolution blocks find features",
-            sub: [
-              { t: "Each block: convolution → batch normalisation → SiLU activation." },
-              { t: "Stride-2 steps shrink the image to 64 × 64, 32 × 32 and 16 × 16 feature maps." },
-            ],
-          },
-          { t: "Neck (feature pyramid): mixes the small-detail maps with the big-picture maps, so small and large fruits are both found." },
-          {
-            t: "Head: every cell of the 3 maps makes one guess",
-            sub: [
-              { t: "64² + 32² + 16² = 5,376 guesses." },
-              { t: "Each guess = 4 box numbers (centre x, centre y, width, height) + 22 class scores." },
-            ],
-          },
-        ],
-        by: "ONNX Runtime on the server's CPU",
-      },
-      {
-        algo: "Confidence filter + non-maximum suppression (NMS)",
-        kind: "step",
-        idea: "Keep only confident boxes, and only one box per fruit.",
-        steps: [
-          { t: "For each guess take the best class and its score; drop scores below 0.40." },
-          { t: "Turn centre/width/height into corners (x0, y0, x1, y1)." },
-          {
-            t: "NMS loop:",
-            sub: [
-              { t: "Sort boxes by score, highest first." },
-              { t: "Take the top box and keep it." },
-              {
-                t: "Remove every other box that overlaps it too much:",
-                sub: [{ t: "IoU = overlap area ÷ combined area." }, { t: "IoU ≥ 0.5 → same fruit → removed." }],
-              },
-              { t: "Repeat until no boxes are left or 12 are kept." },
-            ],
-          },
-          { t: "Remove the grey padding and divide by size → fractions of the original photo." },
-          { t: "Map labels: apple, banana, orange, grape → our food keys." },
-        ],
-        by: "NumPy (detector.detect)",
-      },
-      {
-        algo: "Per-box freshness + label correction",
-        kind: "ai",
-        idea: "Each box goes through the freshness classifier (module 3).",
-        steps: [
-          { t: "If the detector was unsure (< 0.6) or the label is not ours, and the classifier is ≥ 50 % sure of a food we track, use the classifier's food." },
-          { t: "Status from the rot score (0.60 / 0.25)." },
-          { t: "Certainty = |rot − 0.5| × 2; confidence = detector score × (0.6 + 0.4 × certainty)." },
-        ],
-        by: "ConvNeXt freshness model",
-      },
-    ],
-    output: ["Up to 12 items with boxes and status", "Note: 'quick check on our own server'"],
-    tools: [
-      "Model: kenantabak/yolo26s-retail-produce-detection-22class-tr (Hugging Face, made with Ultralytics YOLO).",
-      "ONNX Runtime runs it on our own server.",
-    ],
-    files: ["backend/app/services/detector.py", "backend/models/detector.onnx"],
-  },
-
-  // ---------------------------------------------------------------- 5
-  {
-    id: "fallback",
+    id: "backup",
     icon: "ShieldCheck",
-    title: "AI backup chain",
-    short: "If one AI fails or runs out of credit, the next one takes over automatically.",
-    input: ["A prompt (and maybe a photo) from the scan, medicine or recipe module"],
+    title: "Backup when the online AI is busy",
+    short: "The scan keeps working even when Gemini is down or out of credits.",
+    input: ["The same photo"],
     stages: [
       {
-        algo: "Ordered fallback chain",
+        algo: "Try the next helper",
         kind: "step",
-        idea: "Try helpers in a fixed order; stop at the first good answer.",
+        idea: "Ask each helper in order and use the first one that answers.",
         steps: [
-          { t: "1st: main Gemini model (gemini-3.5-flash-lite)." },
-          { t: "2nd: other Gemini models (gemini-3.5-flash, gemini-flash-latest)." },
-          { t: "3rd: backup vision model through an OpenAI-style API (Qwen3-VL-8B by default)." },
-          { t: "4th (scans only): our built-in detector + freshness model, run on our own server (modules 3 and 4)." },
+          { t: "First Gemini: the main model, then a second Gemini model." },
+          { t: "Then another online vision AI (Hugging Face)." },
+          { t: "Last, our own models on our server (next stage)." },
+          { t: "A helper that fails is skipped for a few minutes." },
         ],
-        by: "Plain Python (gemini._call)",
+        by: "Python (gemini.py)",
       },
       {
-        algo: "Circuit breaker with cool-down",
-        kind: "step",
-        idea: "Do not keep knocking on a door that is closed: it makes the app slow.",
+        algo: "Our own models: YOLO + ConvNeXt-Tiny",
+        kind: "ai",
+        idea: "Two small models that need no internet service or key.",
         steps: [
-          { t: "Send the request with a time limit (30–45 s)." },
-          {
-            t: "If it fails, note the time it may be tried again:",
-            sub: [
-              { t: "401 / 403 (bad key), 402 (no credit), 429 (too many requests) → skip for 10 minutes." },
-              { t: "Other errors (e.g. 503 busy, time-out) → skip for 1 minute." },
-            ],
-          },
-          { t: "Before each call, skip helpers that are still cooling down." },
+          { t: "The YOLO detector finds each fruit in the photo and draws a box." },
+          { t: "ConvNeXt-Tiny rates each box: fresh, eat soon or spoiled." },
+          { t: "Days left and storage come from our shelf-life table, because these models don't give them." },
+          { t: "The result says: 'quick check on our own server, it knows fewer foods'." },
         ],
-        by: "Plain Python (_down dictionary)",
-      },
-      {
-        algo: "Robust JSON parsing",
-        kind: "step",
-        idea: "AI text can be messy; get the data out safely.",
-        steps: [
-          { t: "Ask for JSON (responseMimeType = application/json)." },
-          { t: "If wrapped in ``` fences, take what is inside." },
-          { t: "If parsing fails, find the first {…} or […] block and try again; else treat as a failure." },
-        ],
-        by: "Python json + re",
+        by: "ONNX Runtime on our server",
       },
     ],
-    output: ["The answer", "Who answered (gemini, secondary, detector+model, model)"],
-    tools: ["Google Gemini API", "Any OpenAI-compatible vision API (Hugging Face router by default)", "Our ONNX models"],
-    files: ["backend/app/services/gemini.py", "backend/app/services/freshness.py (predict)"],
+    output: ["A scan result, even when the online AI is down"],
+    tools: ["YOLO object detector (Hugging Face, ONNX)", "ConvNeXt-Tiny freshness model (Hugging Face, ONNX)"],
+    files: ["backend/app/services/gemini.py", "backend/app/services/detector.py", "backend/app/services/freshness.py"],
   },
-
-  // ---------------------------------------------------------------- 6
+  // ---------------------------------------------------------------- 4
   {
     id: "myfood",
     icon: "Refrigerator",
     title: "My Food and expiry",
-    short: "Saves good items and works out how many days each one has left.",
+    short: "Saves the good items and counts down the days each one has left.",
     input: ["A scanned item you save", "Or a food you add by hand"],
     stages: [
       {
-        algo: "Shelf-life lookup table",
-        kind: "step",
-        idea: "A hand-made table: days left per food and status.",
+        algo: "Use-by date from the AI",
+        kind: "ai",
+        idea: "The scan already said how many days this item has left.",
         steps: [
-          { t: "Example banana: fresh 3 days, use soon 2, spoiled 0. Carrot: fresh 8. Orange: fresh 10." },
-          { t: "expires_at = now + days." },
-          { t: "If you already have that food, update it ('Scanned again'); else add a new row ('First scan', 'Moved to My Food')." },
+          { t: "Use-by date = today + the days left from the scan." },
+          { t: "Added by hand, or no AI answer: use the shelf-life table (e.g. banana 3 days)." },
         ],
-        by: "knowledge.py FOODS table",
+        by: "Gemini answer from module 2; knowledge.py as backup",
       },
       {
-        algo: "Daily status recalculation (date arithmetic)",
+        algo: "Daily countdown",
         kind: "step",
-        idea: "Status changes by itself as days pass.",
+        idea: "The status changes by itself as days pass.",
         steps: [
-          { t: "days_left = expiry date − today, never below 0." },
-          {
-            t: "Status:",
-            sub: [
-              { t: "Saved as spoiled, or more than 1 day past expiry → spoiled." },
-              { t: "days_left ≤ 2 → use soon." },
-              { t: "Otherwise → fresh." },
-            ],
-          },
+          { t: "Days left = use-by date − today." },
+          { t: "2 days or less → eat soon. Past the date → spoiled." },
         ],
-        by: "FoodItem.current_status() in models.py",
-      },
-      {
-        algo: "Closing an item",
-        kind: "store",
-        idea: "Record what happened to the food, for reports.",
-        steps: [
-          { t: "state = eaten or thrown, closed_at = now." },
-          { t: "Eaten while 'use soon' → rescued = true (counts as money saved)." },
-          { t: "A history line goes into food_event." },
-        ],
-        by: "SQLAlchemy → PostgreSQL",
+        by: "FoodItem in models.py",
       },
     ],
-    output: ["Your food list with 'Use within N days'", "Storage tip (fridge or counter)", "History of each item"],
-    tools: ["No AI here: a rule table and date maths in Python, stored in PostgreSQL."],
-    files: ["backend/app/routes/foods.py", "backend/app/knowledge.py", "backend/app/models.py"],
+    output: ["Your food list with 'Use within N days'", "History of each item"],
+    tools: ["Gemini's days-left estimate", "Python date maths, saved in PostgreSQL"],
+    files: ["backend/app/routes/foods.py", "backend/app/models.py"],
     tables: ["food_item", "food_event"],
   },
-
-  // ---------------------------------------------------------------- 7
+  // ---------------------------------------------------------------- 5
   {
     id: "reminders",
     icon: "Bell",
     title: "Reminders",
     short: "Tells you what to eat today before it goes bad.",
-    input: ["All your active foods"],
+    input: ["All your saved foods"],
     stages: [
       {
-        algo: "Idempotent daily sync",
+        algo: "Daily reminder check",
         kind: "step",
-        idea: "Running it many times a day gives the same result: one reminder per food per day.",
+        idea: "One reminder per food per day, only for foods that need it.",
         steps: [
-          { t: "Runs when you open Home or Reminders." },
-          {
-            t: "For each active food:",
-            sub: [
-              { t: "Work out today's status (module 6). Fresh → skip." },
-              { t: "Already has a reminder today, or snoozed → skip." },
-              {
-                t: "Else write a message:",
-                sub: [
-                  { t: "spoiled → 'look spoiled. Compost them.'" },
-                  { t: "0 days → 'should be used today'" },
-                  { t: "else → 'use within N days'" },
-                ],
-              },
-            ],
-          },
-          { t: "Save the new reminders." },
+          { t: "Fresh foods are skipped." },
+          { t: "Eat soon → 'use within N days'. Spoiled → 'compost it'." },
+          { t: "You can mark it done, snooze it for a day or dismiss it." },
         ],
-        by: "sync_reminders() in Python",
-      },
-      {
-        algo: "Reminder state machine",
-        kind: "step",
-        idea: "Each reminder moves between fixed states.",
-        steps: [
-          { t: "open → done (eaten / thrown, also closes the food)" },
-          { t: "open → snoozed (hidden for 24 hours)" },
-          { t: "open → dismissed" },
-        ],
-        by: "Flask route + PostgreSQL",
+        by: "Python + PostgreSQL",
       },
     ],
-    output: ["Today's reminders", "Earlier reminders", "Alert count on Home"],
-    tools: ["No AI: plain rules in Python, stored in PostgreSQL."],
+    output: ["Today's reminders and the alert count on Home"],
+    tools: ["Python, using the days left from module 4"],
     files: ["backend/app/routes/foods.py (sync_reminders)"],
     tables: ["reminder"],
   },
-
-  // ---------------------------------------------------------------- 8
+  // ---------------------------------------------------------------- 6
   {
     id: "medicine",
     icon: "Pill",
-    title: "Medicine check: side effects and food guide",
-    short: "Finds out the medicine from any clue, then explains it simply and checks every food.",
-    input: ["A photo of a box, strip, bottle or prescription", "Or a typed name, e.g. 'Dolo 650'"],
+    title: "Medicine check",
+    short: "Finds the medicine from a photo or a name, then explains side effects and which foods to avoid.",
+    input: ["A photo of a box, strip or prescription", "Or a typed name, e.g. 'Dolo 650'"],
     stages: [
       {
-        algo: "Visual text reading + entity recognition (vision-language transformer)",
+        algo: "Gemini reads the medicine",
         kind: "ai",
-        idea: "Read the text on the pack and work out the active ingredient.",
-        steps: [
-          { t: "Image encoding, text encoding and decoding: the same transformer steps as in module 2." },
-          {
-            t: "What the model reads inside the image:",
-            sub: [
-              { t: "Printed words: brand, 'Each tablet contains…', strength, maker." },
-              { t: "Shape, colour and imprint on the tablet; handwriting on a prescription." },
-            ],
-          },
-          {
-            t: "Entity recognition and mapping (from what it learned in training):",
-            sub: [
-              { t: "Brand → active ingredient (Dolo 650 → Paracetamol)." },
-              { t: "International name → US name (Paracetamol → acetaminophen)." },
-            ],
-          },
-          { t: "Answer JSON: brand, generic[], generic_us[], strength, form, clues[], confidence. found = false if unsure." },
-        ],
-        by: "Google Gemini 3.5 Flash-Lite (typed name works even if the AI is down)",
+        idea: "Read the pack and find the active ingredient.",
+        steps: [{ t: "e.g. Dolo 650 → Paracetamol 650 mg tablet." }],
+        by: "Google Gemini",
       },
       {
-        algo: "Information retrieval + ranking",
+        algo: "Official label from openFDA",
         kind: "step",
-        idea: "Find the official drug label that best matches the ingredient.",
-        steps: [
-          { t: "Field search: openfda.generic_name:\"acetaminophen\" (then brand_name if nothing found), 10 results." },
-          {
-            t: "Score every label, best first:",
-            sub: [
-              { t: "1. Single ingredient beats combinations." },
-              { t: "2. More useful sections (adverse reactions, warnings, interactions, patient info)." },
-              { t: "3. Shorter generic name." },
-            ],
-          },
-          { t: "Keep 12 sections, clean the spaces, at most 2,500 characters each; make a DailyMed link." },
-        ],
-        by: "openFDA drug label API (US FDA)",
+        idea: "Get the real drug label so the answer is based on facts.",
+        steps: [{ t: "Search the US FDA label database for the ingredient and keep the best match." }],
+        by: "openFDA API",
       },
       {
-        algo: "Retrieval-augmented generation (grounded summarisation)",
+        algo: "Gemini explains it simply",
         kind: "ai",
-        idea: "Give the AI the real label and ask it to explain only from that text.",
+        idea: "Turn the label into plain words.",
         steps: [
-          { t: "Prompt = rules ('simple English, no doses') + label text (≤ 9,000 characters) + the list of our 9 foods." },
-          { t: "The model writes JSON: what it is for, ≤ 6 common side effects, ≤ 5 serious signs, a verdict for every food, ≤ 5 other foods/drinks, ≤ 4 tips." },
-          { t: "No label found → only well-known facts, and the page says 'no official label found'." },
-          { t: "Clean the answer: allowed verdicts only (avoid / limit / ok), lengths cut, empty items removed." },
+          { t: "What it is for, common side effects, when to see a doctor." },
+          { t: "For each of our foods: avoid, limit or OK, with the reason." },
         ],
-        by: "Google Gemini 3.5 Flash-Lite",
+        by: "Google Gemini",
       },
       {
-        algo: "Expert-rule override",
+        algo: "Safety check",
         kind: "step",
-        idea: "Hand-checked rules are more trusted than the AI, so they always win.",
-        steps: [
-          { t: "For every food, look for a rule that matches the medicine name (e.g. spironolactone + banana)." },
-          {
-            t: "If found, replace the AI's verdict:",
-            sub: [{ t: "Rule caution starts with 'Avoid' → avoid." }, { t: "Any other rule → limit." }],
-          },
-          { t: "The source becomes the rule's source (FDA or MedlinePlus)." },
-        ],
-        by: "knowledge.py INTERACTIONS (6 rules)",
-      },
-      {
-        algo: "TTL cache",
-        kind: "store",
-        idea: "Don't redo the same work.",
-        steps: [
-          { t: "Key = ingredient name; keep complete answers for 7 days in memory." },
-          { t: "Saved medicines also store the answer in medicine.info." },
-          { t: "If the AI is down, show the label's first sentences instead of a summary." },
-        ],
-        by: "Python dict + PostgreSQL JSON column",
+        idea: "Hand-checked rules always win over the AI.",
+        steps: [{ t: "e.g. spironolactone + banana → limit (too much potassium), from FDA / MedlinePlus." }],
+        by: "knowledge.py (6 rules)",
       },
     ],
-    output: [
-      "Ingredient, strength, form, the clues used",
-      "Common side effects and 'see a doctor right away if…'",
-      "Food guide: avoid / limit / OK per food, with the reason",
-      "Other foods and drinks, tips, link to the official label",
-    ],
-    tools: [
-      "Google Gemini 3.5 Flash-Lite reads the pack and writes the simple explanation.",
-      "openFDA (US FDA) gives the official label.",
-      "Our hand-checked rules have the final word on food clashes.",
-    ],
+    output: ["Ingredient and strength", "Side effects and warning signs", "Food guide: avoid / limit / OK"],
+    tools: ["Google Gemini reads and explains", "openFDA gives the official label", "Hand-checked rules for safety"],
     files: ["backend/app/services/medinfo.py", "backend/app/routes/medicines.py"],
     tables: ["medicine"],
   },
-
-  // ---------------------------------------------------------------- 9
-  {
-    id: "foodmed",
-    icon: "HeartPulse",
-    title: "Food + medicine warning",
-    short: "After every scan, says if each food is fine with the medicines you take.",
-    input: ["The food key of each scanned item", "Every medicine saved on your profile"],
-    stages: [
-      {
-        algo: "Rule matching (string matching)",
-        kind: "step",
-        idea: "Check our trusted rules first.",
-        steps: [
-          {
-            t: "A rule matches the medicine name if:",
-            sub: [
-              { t: "the rule's drug name appears inside what you typed, e.g. 'atorvastatin 10 mg'." },
-            ],
-          },
-          { t: "If the rule lists this food → note with avoid or limit + the rule's reason." },
-        ],
-        by: "find_interaction() in knowledge.py",
-      },
-      {
-        algo: "Saved food-guide lookup",
-        kind: "step",
-        idea: "No rule? Use the medicine's saved guide from module 8.",
-        steps: [
-          { t: "Read medicine.info.foods[food]." },
-          { t: "avoid / limit / ok → a note with the reason." },
-          { t: "No guide yet → start module 8 in the background; the page says 'we are still reading your medicines'." },
-        ],
-        by: "food_notes() in medinfo.py",
-      },
-      {
-        algo: "Priority sort",
-        kind: "step",
-        idea: "The most important warning first.",
-        steps: [{ t: "avoid = 0, limit = 1, ok = 2; sort by that number." }],
-        by: "Python sorted()",
-      },
-    ],
-    output: ["Notes like 'Limit banana with Spironolactone: too much potassium'"],
-    tools: ["Rules + the saved Gemini/openFDA guide; no new AI call during the scan."],
-    files: ["backend/app/services/medinfo.py (food_notes)", "backend/app/knowledge.py"],
-  },
-
-  // ---------------------------------------------------------------- 10
+  // ---------------------------------------------------------------- 7
   {
     id: "recipes",
     icon: "ChefHat",
     title: "Recipes",
     short: "Cook first what will go bad first.",
-    input: ["Your active foods that are not spoiled", "A filter: expiring, quick, kids, no-cook"],
+    input: ["Your saved foods that are not spoiled"],
     stages: [
       {
-        algo: "Set matching",
+        algo: "Rank the recipes",
         kind: "step",
-        idea: "Which of the recipe's foods do you have?",
-        steps: [
-          { t: "have = recipe.uses ∩ your foods." },
-          { t: "Filters keep only recipes with that tag (quick, kids, nocook)." },
-        ],
+        idea: "Recipes that use your most urgent foods come first.",
+        steps: [{ t: "Sort by the food with the fewest days left, then by how many of your foods it uses." }],
         by: "Python, 8 built-in recipes",
       },
       {
-        algo: "Urgency ranking",
-        kind: "step",
-        idea: "Sort by the food closest to going bad.",
-        steps: [
-          { t: "urgency = smallest days_left among the foods you have for it (99 if none)." },
-          { t: "Sort by urgency, then by how many of your foods it uses (more first)." },
-          { t: "Badge: 'Uses 2 items expiring today' or 'Uses banana (2 days left)'." },
-        ],
-        by: "Python sort",
-      },
-      {
-        algo: "Generative recipe ideas (large language model)",
+        algo: "New ideas from Gemini",
         kind: "ai",
-        idea: "Ask an LLM for new recipes from your most urgent foods.",
-        steps: [
-          { t: "Take the 4 foods that expire first." },
-          { t: "Prompt: 'simple home recipes for Indian families, plain words, JSON with title, minutes, level, needs, steps'." },
-          { t: "Text-only transformer decoding, token by token (as in module 2)." },
-          { t: "Keep 3 valid recipes; if the AI is down, show the built-in list." },
-        ],
-        by: "Google Gemini 3.5 Flash-Lite",
+        idea: "Ask the AI for new recipes from the foods that expire first.",
+        steps: [{ t: "Gemini writes 3 simple home recipes. If it is down, the built-in list is shown." }],
+        by: "Google Gemini",
       },
     ],
-    output: ["A ranked recipe list with badges", "Up to 3 AI recipe ideas"],
-    tools: ["Python ranking for the list", "Google Gemini for new ideas"],
-    files: ["backend/app/routes/content.py", "backend/app/knowledge.py (RECIPES)"],
+    output: ["A ranked recipe list", "Up to 3 AI recipe ideas"],
+    tools: ["Python ranking", "Google Gemini for new ideas"],
+    files: ["backend/app/routes/content.py"],
   },
-
-  // ---------------------------------------------------------------- 11
+  // ---------------------------------------------------------------- 8
   {
     id: "nutrition",
     icon: "Salad",
     title: "Nutrition",
     short: "Which foods give the most iron, vitamin C, calcium, fibre, potassium or protein.",
-    input: ["A nutrient", "Your foods (to mark what you have)"],
+    input: ["A nutrient you choose"],
     stages: [
       {
-        algo: "Sort, normalise and threshold",
+        algo: "Sort by nutrient value",
         kind: "step",
-        idea: "Compare foods on one scale.",
+        idea: "Real numbers from USDA, so no AI guessing.",
         steps: [
-          { t: "Read the value per 100 g for each food (USDA FoodData Central)." },
-          { t: "Sort high → low." },
-          { t: "percent = value ÷ top value × 100 (the top food is 100 %)." },
-          { t: "Level from 3 fixed limits per nutrient: very high / high / good / a little." },
-          { t: "Mark foods you have; return the top 6." },
+          { t: "Read each food's value per 100 g and sort from high to low." },
+          { t: "Mark the foods you already have." },
         ],
-        by: "Python + knowledge.py NUTRIENTS",
+        by: "Python + USDA FoodData Central values",
       },
     ],
-    output: ["Bar list of the top 6 foods with level and 'you have it'"],
-    tools: ["No AI: USDA numbers and a simple sort."],
+    output: ["The top foods for that nutrient"],
+    tools: ["USDA nutrient values (fixed facts, so a table is safer than AI)"],
     files: ["backend/app/routes/content.py"],
   },
-
-  // ---------------------------------------------------------------- 12
+  // ---------------------------------------------------------------- 9
   {
     id: "reports",
     icon: "ChartColumn",
-    title: "Reports and home stats",
-    short: "How much you saved and wasted.",
-    input: ["Your eaten and thrown foods in the last 7 or 28 days"],
+    title: "Reports",
+    short: "How much food you saved and wasted.",
+    input: ["Foods you ate or threw away in the last 7 or 28 days"],
     stages: [
       {
-        algo: "Time bucketing (histogram)",
+        algo: "Count and add up",
         kind: "step",
-        idea: "Put each closed item into a day or a week, then count.",
+        idea: "Simple counting per day or week.",
         steps: [
-          { t: "Week: 7 daily buckets. Month: 4 weekly buckets (last 28 days)." },
-          { t: "For each bucket: saved = eaten items, wasted = thrown items (× quantity)." },
-        ],
-        by: "Python",
-      },
-      {
-        algo: "Savings estimate",
-        kind: "step",
-        idea: "Turn rescued food into money and weight.",
-        steps: [
-          { t: "₹ saved = sum of (price × quantity) for rescued items." },
-          { t: "kg saved ≈ eaten items × 0.15 kg." },
-        ],
-        by: "Python",
-      },
-      {
-        algo: "Longest streak (run-length scan)",
-        kind: "step",
-        idea: "The most days in a row with nothing thrown away.",
-        steps: [
-          { t: "Make the set of days with a thrown item." },
-          {
-            t: "Walk day by day:",
-            sub: [{ t: "Thrown that day → current = 0." }, { t: "Else current + 1; best = max(best, current)." }],
-          },
+          { t: "Saved = eaten items, wasted = thrown items." },
+          { t: "Money saved = price × quantity of food eaten in time." },
         ],
         by: "Python",
       },
     ],
-    output: ["Saved / wasted bar chart", "₹ saved, kg saved, best streak"],
-    tools: ["No AI: counting and adding in Python from PostgreSQL rows."],
-    files: ["backend/app/routes/foods.py (reports, home)"],
+    output: ["Saved / wasted chart", "Money saved and best streak"],
+    tools: ["Python and PostgreSQL"],
+    files: ["backend/app/routes/foods.py (reports)"],
   },
-
-  // ---------------------------------------------------------------- 13
+  // ---------------------------------------------------------------- 10
   {
     id: "offline",
     icon: "WifiOff",
     title: "Offline copy",
-    short: "The app still shows your last data with no internet.",
-    input: ["Any read-only screen (Home, My Food, Reminders…)"],
+    short: "Shows your last data when there is no internet.",
+    input: ["Any screen you opened before"],
     stages: [
       {
-        algo: "Last-known-good cache",
+        algo: "Saved copy in the browser",
         kind: "store",
-        idea: "Keep the latest answer per address, use it when the network fails.",
-        steps: [
-          { t: "Every good answer is copied to the browser's localStorage under its address." },
-          { t: "If you are offline, the screen shows that copy and an 'offline' message." },
-          { t: "Logging out deletes every copy." },
-        ],
-        by: "Browser localStorage (web/lib/api/client.ts)",
+        idea: "Keep the last good answer for each screen.",
+        steps: [{ t: "With no internet, the app shows that copy and the message 'No internet. Showing saved info.'" }],
+        by: "Browser localStorage",
       },
     ],
-    output: ["The screen, even with no internet"],
-    tools: ["The browser's own storage; no server needed."],
-    files: ["web/lib/api/client.ts", "web/lib/use-api.ts"],
+    output: ["The screen, even with no internet (scanning still needs internet)"],
+    tools: ["The browser's own storage"],
+    files: ["web/lib/api/client.ts"],
+  },
+];
+
+/** Bottom of the page: set up and run Fruvanta on your own computer. */
+export type SetupStep = { title: string; text: string; win?: string[]; mac?: string[]; all?: string[]; link?: { label: string; href: string } };
+
+export const SETUP: SetupStep[] = [
+  {
+    title: "Install Python 3.12",
+    text: "On Windows, tick “Add python.exe to PATH” in the installer. Check it in a new terminal.",
+    link: { label: "python.org/downloads", href: "https://www.python.org/downloads/" },
+    win: ["py -3.12 --version"],
+    mac: ["python3.12 --version"],
+  },
+  {
+    title: "Install Node.js (LTS, version 20 or newer)",
+    text: "This also installs npm. Check both in a new terminal.",
+    link: { label: "nodejs.org", href: "https://nodejs.org/" },
+    all: ["node -v", "npm -v"],
+  },
+  {
+    title: "Install Git",
+    text: "Use the default options in the installer.",
+    link: { label: "git-scm.com/downloads", href: "https://git-scm.com/downloads" },
+    all: ["git --version"],
+  },
+  {
+    title: "Install VS Code",
+    text: "Then add the “Python” extension from the Extensions tab (Ctrl+Shift+X).",
+    link: { label: "code.visualstudio.com", href: "https://code.visualstudio.com/" },
+  },
+  {
+    title: "Clone the project",
+    text: "Open a terminal in the folder where you keep projects and download the code.",
+    all: ["git clone https://github.com/hey-abin/fruvanta-ai.git", "cd fruvanta-ai"],
+  },
+  {
+    title: "Open it in VS Code",
+    text: "Or use File → Open Folder and pick fruvanta-ai. Open a terminal inside VS Code with Ctrl+` (backtick).",
+    all: ["code ."],
+  },
+  {
+    title: "Set up the API server (Python)",
+    text: "Make a virtual environment, install the packages and copy the settings file. Adding a GEMINI_API_KEY in backend/.env is optional; without it the app uses its backup models.",
+    win: [
+      "cd backend",
+      "py -3.12 -m venv .venv",
+      ".venv\\Scripts\\pip install -r requirements-dev.txt",
+      "copy .env.example .env",
+    ],
+    mac: ["cd backend", "python3.12 -m venv .venv", ".venv/bin/pip install -r requirements-dev.txt", "cp .env.example .env"],
+  },
+  {
+    title: "Run the API server",
+    text: "Leave this terminal open. Check it at http://127.0.0.1:5001/api/health. With no database set, it uses a local SQLite file with demo data.",
+    win: [".venv\\Scripts\\python wsgi.py"],
+    mac: [".venv/bin/python wsgi.py"],
+  },
+  {
+    title: "Set up and run the web app (Node.js)",
+    text: "Open a second terminal (the + button in the VS Code terminal), then:",
+    all: ["cd web", "npm install", "npm run dev"],
+  },
+  {
+    title: "Open the app",
+    text: "Go to http://localhost:3000 and log in with the demo account: diya@mail.com / fruvanta123. To stop, press Ctrl+C in each terminal.",
+    link: { label: "localhost:3000", href: "http://localhost:3000" },
   },
 ];
 
@@ -969,7 +503,7 @@ export const TABLES: Table[] = [
       { name: "heatmap", type: "text", text: "The 'where the AI looked' picture" },
       { name: "provider", type: "text", text: "Who answered: gemini+model, secondary+model, detector+model, model…" },
       { name: "outcome", type: "text", text: "saved or composted (one-item scans)" },
-      { name: "items", type: "JSON", text: "Every item: food, label, status, confidence, box, outcome" },
+      { name: "items", type: "JSON", text: "Every item: food, label, status, confidence, box, days left, storage tip, outcome" },
       { name: "note", type: "text", text: "A message, e.g. 'quick check on our own server'" },
       { name: "created_at", type: "date-time", text: "When it was scanned" },
     ],
@@ -987,7 +521,7 @@ export const TABLES: Table[] = [
       { name: "confidence", type: "number", text: "Confidence at the scan" },
       { name: "image", type: "text", text: "Photo or stock picture" },
       { name: "added_at", type: "date-time", text: "When it was saved" },
-      { name: "expires_at", type: "date-time", text: "Use-by date from the shelf-life table" },
+      { name: "expires_at", type: "date-time", text: "Use-by date: the AI's days-left estimate from the scan, or the shelf-life table" },
       { name: "state", type: "text", text: "active / eaten / thrown" },
       { name: "closed_at", type: "date-time", text: "When it was eaten or thrown" },
       { name: "rescued", type: "yes / no", text: "Eaten while 'use soon' → counts as money saved" },
@@ -1032,12 +566,7 @@ export const NOT_IN_DB = [
 export const GLOSSARY = [
   { word: "Algorithm", text: "A fixed list of steps that turns an input into an output." },
   { word: "Neural network", text: "Layers of simple maths whose numbers (weights) were learned from examples." },
-  { word: "Convolution", text: "A small filter slid over an image to find a pattern, like an edge or a spot." },
-  { word: "Transformer", text: "A network where every piece looks at every other piece (attention)." },
-  { word: "Softmax", text: "Turns scores into probabilities that add up to 1." },
-  { word: "Token", text: "A small piece of text or image the model works with." },
   { word: "Confidence", text: "How sure the system is, from 0 to 100 %." },
-  { word: "IoU", text: "Overlap of two boxes: shared area ÷ total area." },
   { word: "Hash", text: "A one-way scramble: you can check a password with it but not get it back." },
   { word: "ONNX", text: "A file format that runs a trained model fast, without the training tools." },
   { word: "LLM", text: "Large language model: a big transformer trained on lots of text (and images)." },

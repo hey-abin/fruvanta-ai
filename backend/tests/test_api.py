@@ -291,3 +291,31 @@ def test_fda_label_prefers_single_ingredient(monkeypatch):
     monkeypatch.setattr(medinfo, "_fda_search", lambda cfg, field, name: [combo, single])
     lab = medinfo.fda_label({}, ["metformin"])
     assert lab["set_id"] == "b" and "dailymed" in lab["url"]
+
+
+def test_ai_expiry_and_storage_from_scan(client, monkeypatch):
+    """Expiry and Storage agents use Gemini's per-item answer; the shelf table is only the fallback."""
+    from app.services import gemini
+
+    assert gemini._days_left("6", "fresh") == 6 and gemini._days_left(9, "soon") == 2
+    assert gemini._days_left(4, "spoiled") == 0 and gemini._days_left("?", "fresh") is None
+    assert gemini._storage({"place": "fridge", "tip": "Keep it dry."}) == {"place": "fridge", "tip": "Keep it dry."}
+    assert gemini._storage({"place": "cupboard", "tip": "x"}) is None
+
+    found = {"is_food": True, "source": "gemini", "items": [
+        {"food": "banana", "label": "banana", "status": "fresh", "confidence": 90, "box": None,
+         "days_left": 1, "storage": {"place": "room", "tip": "Hang the bunch away from other fruit."}},
+        {"food": "apple", "label": "apple", "status": "fresh", "confidence": 90, "box": (0.5, 0.1, 0.9, 0.5),
+         "days_left": None, "storage": None},
+    ]}
+    monkeypatch.setattr(gemini, "detect_foods", lambda *a, **k: found)
+    scan = upload(client, "basket.jpg").get_json()["scan"]
+    banana = next(it for it in scan["items"] if it["food"] == "banana")
+    apple = next(it for it in scan["items"] if it["food"] == "apple")
+    store = next(a for a in banana["advice"] if a["kind"] == "storage")
+    assert store["text"] == "Hang the bunch away from other fruit." and store["title"] == "Keep at room temperature"
+    assert next(a for a in banana["advice"] if a["kind"] == "expiry")["title"] == "Use within 1 day"
+    assert next(a for a in apple["advice"] if a["kind"] == "expiry")["title"] == "Use within 6 days"  # table fallback
+    client.post(f"/api/scans/{scan['id']}/save", json={"all": True})
+    left = {it["food"]: it["days_left"] for it in client.get("/api/foods").json["items"]}
+    assert left["banana"] == 1 and left["apple"] == 6

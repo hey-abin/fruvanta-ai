@@ -438,7 +438,8 @@ def _crop(img: Image.Image, box, pad=0.08):
 def merge_item(vision: dict, model: dict | None) -> dict:
     """One detected item: Gemini/secondary decides what it is; the trained model is a second opinion on freshness."""
     item = {"food": vision["food"], "label": vision["label"], "status": vision["status"],
-            "confidence": float(vision["confidence"]), "box": vision["box"], "model_agrees": None}
+            "confidence": float(vision["confidence"]), "box": vision["box"], "model_agrees": None,
+            "days_left": vision.get("days_left"), "storage": vision.get("storage")}
     if model and vision["food"] and model["food"] == vision["food"] and model["top_p"] >= 0.3:
         item["model_agrees"] = model["status"] == vision["status"] or (
             {model["status"], vision["status"]} == {"fresh", "soon"})

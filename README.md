@@ -11,9 +11,9 @@ Scan a fruit or vegetable, and Fruvanta AI tells you whether it is **fresh, use 
 | Folder | What it is |
 |---|---|
 | `web/` | Next.js 16 (App Router) + TypeScript + Tailwind 4, lucide-react, Motion. Responsive UI from the Figma file. |
-| `backend/` | Flask 3 + SQLAlchemy REST API. Uses SQLite by default and MySQL 8 through `DATABASE_URL`. |
+| `backend/` | Flask 3 + SQLAlchemy REST API. Uses PostgreSQL (Neon in production) through `DATABASE_URL`, or a SQLite file when it is not set. |
 | `render.yaml` | Render Blueprint for the API. |
-| `docker-compose.yml` | Runs the whole system (MySQL + API + web) on one machine. |
+| `docker-compose.yml` | Runs the whole system (PostgreSQL + API + web) on one machine. |
 
 ## Run locally
 
@@ -63,7 +63,7 @@ Other keys:
 | `GOOGLE_CLIENT_ID` | "Continue with Google". The button stays hidden until this is set. |
 | `MODEL_PATH`, `MODEL_LABELS` | Your own trained Keras model with Grad-CAM. If set, it takes priority. |
 | `SECRET_KEY` | Session cookies. **Set this in production.** |
-| `DATABASE_URL` | e.g. `mysql+pymysql://user:pass@host:3306/fruvanta`. Without it, data goes to a SQLite file. |
+| `DATABASE_URL` | e.g. `postgresql://user:pass@host/fruvanta?sslmode=require` (the Neon connection string). Without it, data goes to a SQLite file. |
 
 The food–medicine check is a **rule-based** table, summarised from MedlinePlus and FDA pages. Examples:
 
@@ -82,7 +82,7 @@ It is general information, not medical advice.
 2. In Render, choose **New → Blueprint** and pick the repo. Render reads `render.yaml`.
 3. Fill in `HF_TOKEN`, `HF_MODEL_ID` and `GEMINI_API_KEY` when Render asks.
 
-The free plan has no persistent disk. The SQLite data and uploads reset on every deploy; the demo data comes back automatically. For lasting data, set `DATABASE_URL` to a MySQL or Postgres database.
+The free plan has no persistent disk. The SQLite data and uploads reset on every deploy; the demo data comes back automatically. For lasting data, set `DATABASE_URL` to a PostgreSQL database; the live app uses Neon.
 
 **Web on Vercel:**
 
