@@ -549,14 +549,15 @@ def predict(img: Image.Image, cfg) -> dict:
     found = gemini.detect_foods(cfg, img, list(FOODS))  # Gemini, then the secondary model
     if found is not None:
         if not found["items"]:
-            raise NotRecognised("no fruit or vegetable in the photo")
+            raise NotRecognised("no food in the photo")
         items = []
         for v in found["items"]:
-            model = onnx_predict(_crop(img, v["box"]) if v["box"] else img, cfg) if has_model and v["food"] else None
+            # the CNN only knows some fruits: ask it only about those
+            model = onnx_predict(_crop(img, v["box"]) if v["box"] else img, cfg) if has_model and v["food"] in FOODS else None
             items.append(merge_item(v, model))
         items = _order(items)
         if not any(it["food"] for it in items):
-            raise NotRecognised("only foods Fruvanta does not track yet")
+            raise NotRecognised("the AI could not name the food")
         source = found["source"] + ("+model" if has_model else "")
         return {"items": items, "provider": source, "heatmap": annotate(img, items), "note": None}
 

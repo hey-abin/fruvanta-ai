@@ -101,7 +101,7 @@ export const MODULES: Module[] = [
     id: "scan",
     icon: "ScanLine",
     title: "Food scan (the main AI agent)",
-    short: "One photo → every fruit and vegetable, how fresh it is, days left and how to store it.",
+    short: "One photo → every food in it, how fresh it is, days left and how to store it.",
     input: ["A photo (JPG, PNG, WEBP, HEIC) of one item or a whole basket"],
     stages: [
       {
@@ -149,7 +149,7 @@ export const MODULES: Module[] = [
         idea: "Never trust the AI blindly.",
         steps: [
           { t: "Box numbers 0–1000 → fractions of the photo." },
-          { t: "Only our 9 foods are tracked; others are shown as 'not tracked'." },
+          { t: "Every food is kept with its own name (onion, bread, paneer…), so any food can be saved and reminded." },
           { t: "Days left kept consistent: spoiled = 0, eat soon ≤ 2, never above 30." },
         ],
         by: "Python (gemini.py)",
@@ -425,7 +425,7 @@ export const MODULES: Module[] = [
         kind: "ai",
         idea: "The AI explains only from the real label text, not from memory.",
         steps: [
-          { t: "Prompt = simple-English rules + label text + our 9 foods." },
+          { t: "Prompt = simple-English rules + label text + common household foods." },
           { t: "Answer: uses, side effects, danger signs, avoid / limit / OK per food." },
         ],
         by: "Google Gemini",

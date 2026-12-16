@@ -85,7 +85,7 @@ export default function ResultPage() {
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-6">
           <div className="space-y-4">
             <motion.div initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.4 }}>
-              <ResultPhoto image={scan.image} heatmap={scan.heatmap} alt={`Photo of ${lower}`} />
+              <ResultPhoto image={scan.image} heatmap={scan.heatmap} alt={`Photo of ${lower}`} contain />
             </motion.div>
             <div>
               <div className="flex items-start justify-between gap-3">

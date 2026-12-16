@@ -215,5 +215,10 @@ def food_notes(food_key: str, medicines) -> list[dict]:
             notes.append({"medicine": m.name, "verdict": f["verdict"], "why": f.get("why") or "", "source": f.get("source") or "ai"})
         elif f and f.get("verdict") == "ok":
             notes.append({"medicine": m.name, "verdict": "ok", "why": f.get("why") or "No known problem.", "source": f.get("source") or "ai"})
+        elif not f:
+            # a food outside our 9: the medicine's AI guide may list it under other_foods (e.g. grapefruit)
+            o = next((o for o in info.get("other_foods") or [] if food_key in str(o.get("name", "")).lower()), None)
+            if o and o.get("verdict") in ("avoid", "limit"):
+                notes.append({"medicine": m.name, "verdict": o["verdict"], "why": o.get("why") or "", "source": "ai"})
     rank = {"avoid": 0, "limit": 1, "ok": 2}
     return sorted(notes, key=lambda n: rank[n["verdict"]])

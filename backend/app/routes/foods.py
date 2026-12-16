@@ -1,9 +1,10 @@
 """Scans, My Food, reminders, reports and the home dashboard (Expiry / Storage / Utilization agents)."""
+import re
 from datetime import timedelta
 
 from flask import Blueprint, abort, current_app, g, jsonify, request
 
-from ..knowledge import FOODS, NUTRIENTS, RECIPES, STATUS_WORD
+from ..knowledge import FOODS, NUTRIENTS, RECIPES, STATUS_WORD, food_info, is_food
 from ..services import medinfo
 from ..services.freshness import STATUS_RANK
 from ..models import FoodEvent, FoodItem, Medicine, Reminder, Scan, db, now
@@ -30,19 +31,19 @@ def shelf_days(it):
     days = it.get("days_left") if isinstance(it, dict) else None
     if isinstance(days, int) and not isinstance(days, bool):
         return days
-    return FOODS[it["food"]]["shelf"][it["status"]]
+    return food_info(it["food"])["shelf"][it["status"]]
 
 
 def advice_for(food_key, status, item=None):
-    f = FOODS[food_key]
+    f = food_info(food_key)
     days = shelf_days({**(item or {}), "food": food_key, "status": status})
     ai_store = (item or {}).get("storage")
     storage = (PLACE_TITLE[ai_store["place"]], ai_store["tip"]) if ai_store else f["storage"]
     recipe = min((r for r in RECIPES if food_key in r["uses"]), key=lambda r: r["minutes"], default=None)
     nut = f["highlight"]
-    nut_label = NUTRIENTS[nut]["label"]
+    nut_label = NUTRIENTS[nut]["label"] if nut else None
     if status == "spoiled":
-        alt = [k for k, v in FOODS.items() if k != food_key and v["highlight"] == nut][:2]
+        alt = [k for k, v in FOODS.items() if k != food_key and nut and v["highlight"] == nut][:2]
         alt_names = " or ".join(FOODS[a]["name"].lower() for a in alt) or "another fruit"
         return [
             {"kind": "storage", "label": "Storage", "title": "Compost it",
@@ -52,7 +53,9 @@ def advice_for(food_key, status, item=None):
              "text": f"Pick a fresh {f['name'].lower()} for {(recipe or {}).get('title', 'cooking').lower()}.",
              "href": "/recipes"},
             {"kind": "nutrition", "label": "Nutrition", "title": f"Need {nut_label}?",
-             "text": f"Try a fresh {f['name'].lower()} or {alt_names}.", "href": f"/nutrition?n={nut}"},
+             "text": f"Try a fresh {f['name'].lower()} or {alt_names}.", "href": f"/nutrition?n={nut}"}
+            if nut else {"kind": "nutrition", "label": "Nutrition", "title": "Eat a fresh one",
+                         "text": "Fresh fruit and vegetables keep the most vitamins.", "href": "/nutrition"},
         ]
     remind = WEEKDAYS[(now() + timedelta(days=max(days - 1, 0))).weekday()]
     expiry_title = "Use today" if days == 0 else f"Use within {days} day{'s' if days != 1 else ''}"
@@ -63,7 +66,9 @@ def advice_for(food_key, status, item=None):
          "text": f"Ready in {recipe['minutes']} minutes with {' and '.join(n.lower() for n in recipe['needs'][1:3]) or 'what you have'}." if recipe else "Great as a snack.",
          "href": f"/recipes#{recipe['id']}" if recipe else "/recipes"},
         {"kind": "nutrition", "label": "Nutrition", "title": f"Good for {nut_label}",
-         "text": NUTRIENTS[nut]["why"], "href": f"/nutrition?n={nut}"},
+         "text": NUTRIENTS[nut]["why"], "href": f"/nutrition?n={nut}"} if nut else
+        {"kind": "nutrition", "label": "Nutrition", "title": "Part of a healthy plate",
+         "text": "Fresh fruit and vegetables give vitamins, minerals and fibre.", "href": "/nutrition"},
     ]
 
 
@@ -98,9 +103,9 @@ def create_scan():
     except NotRecognised as e:
         current_app.logger.info("not recognised: %s", e)
         return jsonify(error="not_recognised",
-                       message="Couldn't find a fruit or vegetable we know. Try again in better light with the food in clear view."), 422
+                       message="Couldn't find any food in this photo. Try again in better light with the food in clear view."), 422
     items = [{**it, "box": list(it["box"]) if it.get("box") else None, "outcome": ""} for it in result["items"]]
-    tracked = [it for it in items if it.get("food") in FOODS]
+    tracked = [it for it in items if is_food(it.get("food"))]
     primary = min(tracked, key=lambda it: STATUS_RANK[it["status"]])  # most urgent item headlines the scan
     image_path = save_image(img, "scans")
     heat_path = save_image(result["heatmap"], "scans", suffix="_heat") if result.get("heatmap") is not None else None
@@ -128,14 +133,14 @@ def _scan_item(scan, idx):
     items = [dict(it) for it in scan.item_list()]
     if not 0 <= idx < len(items):
         abort(404, "This item is not in the scan.")
-    if items[idx].get("food") not in FOODS:
+    if not is_food(items[idx].get("food")):
         abort(400, "Fruvanta does not track this food yet.")
     return items, items[idx]
 
 
 def _store_items(scan, items):
     scan.items = items  # assign a new list so SQLAlchemy saves the JSON change
-    done = [it for it in items if it.get("food") in FOODS]
+    done = [it for it in items if is_food(it.get("food"))]
     if done and all(it.get("outcome") for it in done):
         scan.outcome = "saved" if any(it["outcome"] == "saved" for it in done) else "composted"
 
@@ -168,7 +173,7 @@ def save_scan(sid):
     qty = max(1, min(int(body.get("quantity") or 1), 99))
     if body.get("all"):
         items = [dict(it) for it in scan.item_list()]
-        todo = [it for it in items if it.get("food") in FOODS and it["status"] != "spoiled" and not it.get("outcome")]
+        todo = [it for it in items if is_food(it.get("food")) and it["status"] != "spoiled" and not it.get("outcome")]
         if not todo:
             abort(400, "There is nothing left to save from this scan.")
         saved = [_save_item(scan, it, qty) for it in todo]
@@ -192,7 +197,7 @@ def compost_scan(sid):
     body = request.get_json(silent=True) or {}
     items = [dict(it) for it in scan.item_list()]
     if body.get("all"):
-        todo = [it for it in items if it.get("food") in FOODS and it["status"] == "spoiled" and not it.get("outcome")]
+        todo = [it for it in items if is_food(it.get("food")) and it["status"] == "spoiled" and not it.get("outcome")]
     else:
         items, it = _scan_item(scan, int(body.get("item") or 0))
         todo = [it]
@@ -233,10 +238,11 @@ def list_foods():
 @login_required
 def add_food():
     data = request.get_json(silent=True) or {}
-    key = (data.get("food") or "").lower()
-    if key not in FOODS:
-        abort(400, "Pick a food from the list.")
-    days = FOODS[key]["shelf"]["fresh"]
+    # any food: one from the list or a name the user types ("Bread", "Paneer"); letters and spaces only
+    key = " ".join(re.findall(r"[a-z]+", (data.get("food") or "").lower()))[:30]
+    if not key:
+        abort(400, "Type the name of the food.")
+    days = food_info(key)["shelf"]["fresh"]
     item = FoodItem(user_id=g.user.id, food=key, quantity=max(1, int(data.get("quantity") or 1)), status="fresh",
                     expires_at=now() + timedelta(days=days))
     db.session.add(item)
@@ -289,7 +295,7 @@ def sync_reminders(user):
         snoozed = Reminder.query.filter(Reminder.item_id == it.id, Reminder.snooze_until > now()).first()
         if existing or snoozed:
             continue
-        f = FOODS[it.food]
+        f = food_info(it.food)
         if st == "spoiled":
             text, kind = f"{f['plural'] if it.quantity > 1 or it.food == 'grapes' else f['name']} look spoiled. Compost them.", "spoiled"
         elif it.days_left() == 0:
@@ -338,7 +344,7 @@ def _month_start():
 def saved_amount(user_id, since):
     items = FoodItem.query.filter(FoodItem.user_id == user_id, FoodItem.state == "eaten",
                                   FoodItem.rescued.is_(True), FoodItem.closed_at >= since).all()
-    return sum(FOODS[i.food]["price"] * i.quantity for i in items)
+    return sum(food_info(i.food)["price"] * i.quantity for i in items)
 
 
 @bp.get("/home")

@@ -258,6 +258,23 @@ KEY_WORDS = {"apple": "apple", "apples": "apple", "banana": "banana", "bananas":
 NOT_THE_FRUIT = {"custard", "rose", "wood", "star", "sugar", "elephant", "malabar"}  # custard apple, star apple, malabar spinach...
 
 
+def _produce_key(food: str, label: str):
+    """'Onions' / 'red onion' / 'other' + label 'Red onion' -> 'red onion'. None when nothing usable is left."""
+    raw = food if food.strip().lower() not in ("", "other", "unknown", "none", "food", "fruit", "vegetable") else label
+    words = re.findall(r"[a-z]+", raw.lower())[:3]
+    if not words or words[-1] in ("food", "item", "object", "unknown", "fruit", "vegetable"):
+        return None
+    last = words[-1]
+    if last.endswith("oes"):          # tomatoes, potatoes
+        last = last[:-2]
+    elif last.endswith("ies") and len(last) > 4:   # berries
+        last = last[:-3] + "y"
+    elif last.endswith("s") and not last.endswith(("ss", "us")) and len(last) > 3:  # onions, pears
+        last = last[:-1]
+    key = " ".join(words[:-1] + [last])[:30]
+    return KEY_WORDS.get(last) if last in KEY_WORDS and len(words) == 1 else key
+
+
 def detect_foods(cfg, img: Image.Image, known: list[str], max_items=12):
     """Recognition agent (vision LLM): find every fruit/vegetable in the photo.
 
@@ -268,26 +285,30 @@ def detect_foods(cfg, img: Image.Image, known: list[str], max_items=12):
     Storage agent (storage: {place, tip}). Either is None when the AI did not give a usable value.
     """
     prompt = (
-        "You check fruit and vegetables for a family food app. Find every separate fruit or vegetable in the photo "
+        "You check food for a family food app. Find every separate food item in the photo: fruit, vegetables, "
+        "bread, eggs, milk and dairy, meat, fish, cooked dishes, leftovers, snacks or packaged food "
         f"(at most {max_items}; if there are more of the same kind in a bunch or pile, group them as one item). "
         f"Known food keys: {', '.join(known)}. "
-        'Return JSON {"items": [{"label": short English name, "food": a known key or "other", '
+        'Return JSON {"items": [{"label": short English name, "food": a known key, or for any other food its simple common name in lowercase singular English (e.g. "onion", "bread", "egg", "paneer", "rice"), '
         '"status": "fresh" | "soon" | "spoiled", "confidence": number 0-100, '
         '"box_2d": [ymin, xmin, ymax, xmax] scaled 0-1000, '
         '"days_left": whole days this item, as it looks now, stays good to eat when stored the best way '
         '(0 if spoiled), "storage": {"place": "room" | "fridge" | "freezer", '
         '"tip": one short sentence on how to store this item now}}]}. '
-        "fresh = good for a few more days; soon = ripe, soft, spotty or wilting, eat today or tomorrow; "
-        "spoiled = mould, rot, leaking or black, do not eat. Judge days_left from what you see (ripeness, spots, "
-        "softness), not from a generic table. Return an empty list if there is no fruit or vegetable. "
+        "fresh = good for a few more days; soon = ripe, soft, spotty, wilting, stale or near its date, eat today "
+        "or tomorrow; spoiled = mould, rot, slime, leaking, sour smell signs or past its date, do not eat. "
+        "Judge days_left from what you see (ripeness, spots, softness, dryness, the printed date), not from a "
+        "generic table. Return an empty list if there is no food in the photo. "
         "Look carefully before naming a red or round fruit, and check these look-alikes: "
         "tomato = very glossy, smooth, bright even red, often a green star-shaped leafy cap or a stalk scar, "
         "soft skin, may be cut to show seeds in jelly; apple = a woody stem in a dimple, a dent at the bottom, "
         "often streaks, speckles or two colours (red with yellow or green), matt or waxy, white crisp flesh. "
         "orange = dimpled peel, round; carrot = long and tapered root; mango = smooth oval or kidney shape, "
         "green-yellow-red skin; guava = round green-yellow with rough skin, pink or white inside; "
-        "spinach = flat dark green leaves. Use 'other' with the real name for any food not in the key list "
-        "(for example pear, peach, lemon, pomegranate, onion, potato) instead of the nearest known key. "
+        "spinach = flat dark green leaves. For any food not in the key list "
+        "(for example pear, onion, potato, bread, egg, milk, chicken, rice, dal) give its own name, never the nearest known key. "
+        "List only food: no people, hands, plates, bowls, boxes or other objects. For packaged food read the "
+        "use-by date on the pack if you can see it. "
         "Give a lower confidence when the photo is blurry, dark or the item is far away."
     )
     data, source = _call(cfg, [_jpeg_part(img, 1024), {"text": prompt}], timeout=40, with_source=True)
@@ -307,6 +328,9 @@ def detect_foods(cfg, img: Image.Image, known: list[str], max_items=12):
             words = re.findall(r"[a-z]+", label.lower())
             head = KEY_WORDS.get(words[-1]) if words else None
             food = head if head in known and not (len(words) > 1 and words[-2] in NOT_THE_FRUIT) else None
+            if food is None:
+                # any other food keeps its own name as the key ("onion", "pear"), so it can be saved
+                food = _produce_key(str(it.get("food") or ""), label)
         status = it.get("status") if it.get("status") in ("fresh", "soon", "spoiled") else "fresh"
         try:
             conf = max(0.0, min(float(it.get("confidence") or 0), 100.0))

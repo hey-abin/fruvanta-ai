@@ -28,7 +28,7 @@ const SEGMENTS: { key: Status | "other"; word: string }[] = [
   { key: "fresh", word: "Fresh" },
   { key: "soon", word: "Eat soon" },
   { key: "spoiled", word: "Spoiled" },
-  { key: "other", word: "Not tracked" },
+  { key: "other", word: "Not checked" },
 ];
 
 const kindOf = (it: ScanItem): Status | "other" => (it.tracked ? it.status : "other");
@@ -178,7 +178,7 @@ function ItemCard({ n, item, busy, onSave, onCompost }: { n: number; item: ScanI
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-heading text-h3 font-semibold capitalize">{item.name}</h3>
-            {item.tracked ? <StatusBadge status={item.status} /> : <span className="rounded-full border border-line px-2.5 py-0.5 text-small text-muted">Not tracked yet</span>}
+            {item.tracked ? <StatusBadge status={item.status} /> : <span className="rounded-full border border-line px-2.5 py-0.5 text-small text-muted">Not sure</span>}
           </div>
           {item.tracked && (
             <>
@@ -210,7 +210,7 @@ function ItemCard({ n, item, busy, onSave, onCompost }: { n: number; item: ScanI
               )}
             </>
           )}
-          {!item.tracked && <p className="mt-1 text-small text-muted">Fruvanta does not track this food yet, so it cannot be saved.</p>}
+          {!item.tracked && <p className="mt-1 text-small text-muted">We could not check this one. Scan it again on its own for a full check.</p>}
           {item.tracked && item.status !== "spoiled" && <MedicineNotes notes={item.medicine_notes} food={item.name} compact />}
 
           {item.tracked && (

@@ -27,7 +27,7 @@ export function ResultPhoto({
   const src = on && heatmap ? heatmap : image;
   return (
     <div className="card p-3">
-      <div className={`relative overflow-hidden rounded-[12px] ${contain ? "aspect-square bg-[#0f1412] lg:aspect-[4/3]" : "aspect-[4/3] bg-subtle lg:aspect-[16/9]"}`}>
+      <div className={`relative overflow-hidden rounded-[12px] ${contain ? "aspect-square bg-subtle lg:aspect-[4/3]" : "aspect-[4/3] bg-subtle lg:aspect-[16/9]"}`}>
         <AnimatePresence initial={false}>
           {src && (
             <motion.div key={src} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.4 }} className="absolute inset-0">

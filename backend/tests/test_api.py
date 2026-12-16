@@ -170,6 +170,31 @@ def test_multi_item_scan(client, monkeypatch):
     assert scan["outcome"] == "saved" and all(it["outcome"] for it in scan["items"] if it["tracked"])
 
 
+
+def test_any_produce_can_be_scanned_and_saved(client, monkeypatch):
+    """Produce outside our 9 foods (an onion) must not end in "not recognised": it is shown, saved and reminded."""
+    from app.services import gemini
+
+    found = {"is_food": True, "source": "gemini", "items": [
+        {"food": "onion", "label": "Red onion", "status": "fresh", "confidence": 95, "box": (0.1, 0.1, 0.9, 0.9),
+         "days_left": 2, "storage": {"place": "room", "tip": "Keep in a dry, airy basket away from potatoes."}}]}
+    monkeypatch.setattr(gemini, "detect_foods", lambda *a, **k: found)
+    r = upload(client, "apple.jpg")
+    assert r.status_code == 201
+    scan = r.get_json()["scan"]
+    item = scan["items"][0]
+    assert scan["name"] == "Onion" and item["tracked"] and item["name"] == "Onion"
+    assert item["advice"][0]["text"].startswith("Keep in a dry")  # the AI's own storage tip
+    assert client.post(f"/api/scans/{scan['id']}/save", json={"item": 0}).status_code == 200
+    foods = client.get("/api/foods").get_json()
+    onion = next(f for f in foods["items"] if f["food"] == "onion")
+    assert onion["name"] == "Onion" and onion["days_left"] == 2 and onion["status"] == "soon"
+    assert client.get(f"/api/foods/{onion['id']}").status_code == 200
+    assert any("Onion" in r["text"] for r in client.get("/api/reminders").get_json()["today"])
+    r = client.post("/api/foods", json={"food": "Paneer", "quantity": 1})  # any food can be added by hand
+    assert r.status_code == 201 and r.get_json()["item"]["name"] == "Paneer"
+    assert client.get("/api/reports").status_code == 200 and client.get("/api/home").status_code == 200
+
 def test_not_food_from_ai(client, monkeypatch):
     from app.services import gemini
 

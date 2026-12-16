@@ -92,6 +92,36 @@ FOODS = {
     },
 }
 
+def _plural(name: str) -> str:
+    low = name.lower()
+    if low.endswith(("s", "ce")) or low in ("spinach", "okra", "lettuce", "cabbage"):
+        return name
+    if low.endswith(("o", "ch", "sh", "x")):
+        return name + "es"
+    if low.endswith("y") and low[-2:-1] not in "aeiou":
+        return name[:-1] + "ies"
+    return name + "s"
+
+
+def food_info(key: str) -> dict:
+    """Details for a food key. The 9 foods above have extra checked data (USDA values, safety rules, recipes);
+    any other food the AI recognises (onion, bread, paneer...) gets a plain profile. Its days left and storage tip come from the
+    AI answer of the scan; the values here are only the fallback."""
+    if key in FOODS:
+        return FOODS[key]
+    name = " ".join(str(key or "food").replace("_", " ").split()).capitalize()
+    return {"name": name, "plural": _plural(name), "image": None, "generic": True,
+            "shelf": {"fresh": 5, "soon": 2, "spoiled": 0}, "price": 30, "place": "Cool place",
+            "storage": ("Keep it cool and covered", "Check it every day and use it soon."),
+            "spoiled_tip": ("Past its best", "Mouldy, slimy or bad-smelling food is not safe to eat."),
+            "nutrients": {}, "highlight": None}
+
+
+def is_food(key) -> bool:
+    """A scanned item that can be saved: one of our 9 foods or any other produce the AI named."""
+    return isinstance(key, str) and bool(key.strip())
+
+
 STATUS_WORD = {"fresh": "Fresh", "soon": "Use soon", "spoiled": "Spoiled"}
 
 # ---------------------------------------------------------------- nutrition

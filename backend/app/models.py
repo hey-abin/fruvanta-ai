@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from .knowledge import FOODS
+from .knowledge import FOODS, food_info, is_food
 
 db = SQLAlchemy()
 
@@ -79,7 +79,7 @@ class Scan(db.Model):
             return self.items
         if not self.food:
             return []
-        return [{"food": self.food, "label": FOODS.get(self.food, {}).get("name", self.food), "status": self.status,
+        return [{"food": self.food, "label": food_info(self.food)["name"], "status": self.status,
                  "confidence": self.confidence or 0, "box": None, "model_agrees": None, "outcome": self.outcome or ""}]
 
     def to_dict(self):
@@ -87,10 +87,10 @@ class Scan(db.Model):
             if not p:
                 return None
             return p if p.startswith("/") else f"/api/uploads/{p}"
-        f = FOODS.get(self.food or "", {})
-        items = [{**it, "index": i, "name": FOODS[it["food"]]["name"] if it.get("food") in FOODS else it.get("label"),
-                  "tracked": it.get("food") in FOODS, "confidence": round(it.get("confidence") or 0),
-                  "image": FOODS[it["food"]]["image"] if it.get("food") in FOODS else None}
+        f = food_info(self.food) if self.food else {}
+        items = [{**it, "index": i, "name": food_info(it["food"])["name"] if is_food(it.get("food")) else it.get("label"),
+                  "tracked": is_food(it.get("food")), "confidence": round(it.get("confidence") or 0),
+                  "image": food_info(it["food"])["image"] if is_food(it.get("food")) else None}
                  for i, it in enumerate(self.item_list())]
         name = f.get("name")
         if len(items) > 1:
@@ -131,7 +131,7 @@ class FoodItem(db.Model):
         return "soon" if d <= 2 else "fresh"
 
     def to_dict(self, full=False):
-        f = FOODS.get(self.food, {})
+        f = food_info(self.food)
         status = self.current_status()
         d = self.days_left()
         if status == "spoiled":

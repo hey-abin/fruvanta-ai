@@ -1,7 +1,7 @@
 """Recipes (Utilization agent) and Nutrition agent."""
 from flask import Blueprint, current_app, g, jsonify, request
 
-from ..knowledge import FOODS, NUTRIENTS, RECIPES, nutrient_level
+from ..knowledge import FOODS, NUTRIENTS, RECIPES, food_info, nutrient_level
 from ..models import FoodItem
 from ..services import gemini
 from .util import login_required
@@ -48,7 +48,7 @@ def recipes():
 def ai_recipes():
     """LLM recipe ideas from the foods that expire first. Falls back to the built-in list."""
     pantry = sorted(_pantry(g.user.id).values(), key=lambda i: i.days_left())
-    foods = [FOODS[i.food]["name"] for i in pantry[:4]] or ["Banana"]
+    foods = [food_info(i.food)["name"] for i in pantry[:4]] or ["Banana"]
     ideas = gemini.recipe_ideas(current_app.config, foods)
     if ideas:
         return jsonify(recipes=ideas, source="gemini")
