@@ -15,7 +15,9 @@ import io
 import json
 import logging
 import re
+import threading
 import time
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
 import requests
 from PIL import Image
@@ -31,9 +33,12 @@ def _is_down(name):
 
 
 def _mark_down(name, status):
-    # out of credits / quota / bad key: back off for a while; overload: a shorter pause
-    _down[name] = time.time() + (COOLDOWN_S if status in (401, 402, 403, 429) else 60)
-    log.warning("AI provider %s unavailable (HTTP %s); skipping it for a while", name, status)
+    # bad key / no quota: back off for a while; model gone (404): for a day. An overloaded model (5xx) is NOT
+    # paused: overload comes and goes per request, and pausing it sent every scan to the weaker built-in check.
+    pause = 86400 if status == 404 else COOLDOWN_S if status in (401, 402, 403, 429) else 0
+    if pause:
+        _down[name] = time.time() + pause
+    log.warning("AI provider %s unavailable (HTTP %s)%s", name, status, "; skipping it for a while" if pause else "")
 
 
 def _parse(text, json_mode):
@@ -51,39 +56,82 @@ def _parse(text, json_mode):
 
 
 def gemini_models(cfg):
+    """GEMINI_MODEL first, then GEMINI_FALLBACK_MODELS, then GEMINI_EXTRA_MODELS (each model has its own quota)."""
     first = cfg.get("GEMINI_MODEL") or "gemini-3.5-flash-lite"
-    rest = [m.strip() for m in (cfg.get("GEMINI_FALLBACK_MODELS") or "").split(",") if m.strip()]
-    return [first] + [m for m in rest if m != first]
+    out = [first]
+    for key in ("GEMINI_FALLBACK_MODELS", "GEMINI_EXTRA_MODELS"):
+        for m in (cfg.get(key) or "").split(","):
+            if m.strip() and m.strip() not in out:
+                out.append(m.strip())
+    return out
 
 
-def _gemini(cfg, parts, json_mode, timeout):
-    key = cfg.get("GEMINI_API_KEY")
-    if not key:
-        return None
-    body = {"contents": [{"parts": parts}]}
-    if json_mode:
-        body["generationConfig"] = {"responseMimeType": "application/json", "temperature": 0.4}
-    for model in gemini_models(cfg):
-        name = f"gemini:{model}"
-        if _is_down(name):
-            continue
+def _ask_model(model, key, body, timeout, json_mode, stop):
+    """One Gemini model, with one retry when it is overloaded. Returns parsed data or None."""
+    name = f"gemini:{model}"
+    for attempt in range(2):
+        if stop.is_set() or _is_down(name):
+            return None
         try:
             r = requests.post(URL.format(model=model), json=body, timeout=timeout,
                               headers={"x-goog-api-key": key, "Content-Type": "application/json"})
         except requests.RequestException as e:
             log.warning("Gemini %s failed: %s", model, e)
+            return None
+        if r.status_code in (500, 502, 503, 504) and attempt == 0:
+            log.warning("Gemini %s busy (HTTP %s); trying again", model, r.status_code)
+            stop.wait(1.5)
             continue
         if r.status_code != 200:
             _mark_down(name, r.status_code)
-            continue
+            return None
         try:
             out = r.json()["candidates"][0]["content"]["parts"]
-            data = _parse("".join(p.get("text", "") for p in out if not p.get("thought")), json_mode)
-            if data is not None:
-                return data
-        except (KeyError, IndexError, ValueError) as e:
+            return _parse("".join(p.get("text", "") for p in out if not p.get("thought")), json_mode)
+        except (KeyError, IndexError, ValueError, TypeError) as e:
             log.warning("Gemini %s gave an unreadable answer: %s", model, e)
+            return None
     return None
+
+
+def _gemini(cfg, parts, json_mode, timeout, stagger=(0, 4, 10, 16, 22)):
+    """Ask the Gemini models in a staggered race: the first model starts at once, the next one after a few
+    seconds if there is still no answer (or at once when one fails), and the first usable answer wins.
+    Free-tier Gemini is often overloaded (HTTP 503) for one model while another answers fine."""
+    key = cfg.get("GEMINI_API_KEY")
+    if not key:
+        return None
+    body = {"contents": [{"parts": parts}]}
+    if json_mode:
+        body["generationConfig"] = {"responseMimeType": "application/json", "temperature": 0.2}
+    models = [m for m in gemini_models(cfg) if not _is_down(f"gemini:{m}")]
+    if not models:
+        return None
+    deadline = time.time() + float(cfg.get("GEMINI_DEADLINE_S") or 38)
+    stop = threading.Event()
+    pool = ThreadPoolExecutor(max_workers=len(models))
+    running, start = set(), time.time()
+    try:
+        nxt = 0
+        while time.time() < deadline:
+            # start the next model when its turn comes, or straight away if nothing is running any more
+            while nxt < len(models) and (not running or time.time() - start >= stagger[min(nxt, len(stagger) - 1)]):
+                running.add(pool.submit(_ask_model, models[nxt], key, body,
+                                        max(5.0, min(timeout, deadline - time.time())), json_mode, stop))
+                nxt += 1
+            if not running:
+                return None
+            done, _ = wait(running, timeout=0.25, return_when=FIRST_COMPLETED)
+            for f in done:
+                running.discard(f)
+                data = f.result()
+                if data is not None:
+                    return data
+        log.warning("Gemini gave no answer within the time limit")
+        return None
+    finally:
+        stop.set()
+        pool.shutdown(wait=False, cancel_futures=True)
 
 
 def _secondary(cfg, parts, json_mode, timeout):
@@ -203,6 +251,13 @@ def _storage(value):
     return {"place": place, "tip": tip}
 
 
+KEY_WORDS = {"apple": "apple", "apples": "apple", "banana": "banana", "bananas": "banana", "tomato": "tomato",
+             "tomatoes": "tomato", "spinach": "spinach", "palak": "spinach", "carrot": "carrot", "carrots": "carrot",
+             "orange": "orange", "oranges": "orange", "grape": "grapes", "grapes": "grapes", "mango": "mango",
+             "mangoes": "mango", "mangos": "mango", "guava": "guava", "guavas": "guava"}
+NOT_THE_FRUIT = {"custard", "rose", "wood", "star", "sugar", "elephant", "malabar"}  # custard apple, star apple, malabar spinach...
+
+
 def detect_foods(cfg, img: Image.Image, known: list[str], max_items=12):
     """Recognition agent (vision LLM): find every fruit/vegetable in the photo.
 
@@ -224,7 +279,16 @@ def detect_foods(cfg, img: Image.Image, known: list[str], max_items=12):
         '"tip": one short sentence on how to store this item now}}]}. '
         "fresh = good for a few more days; soon = ripe, soft, spotty or wilting, eat today or tomorrow; "
         "spoiled = mould, rot, leaking or black, do not eat. Judge days_left from what you see (ripeness, spots, "
-        "softness), not from a generic table. Return an empty list if there is no fruit or vegetable."
+        "softness), not from a generic table. Return an empty list if there is no fruit or vegetable. "
+        "Look carefully before naming a red or round fruit, and check these look-alikes: "
+        "tomato = very glossy, smooth, bright even red, often a green star-shaped leafy cap or a stalk scar, "
+        "soft skin, may be cut to show seeds in jelly; apple = a woody stem in a dimple, a dent at the bottom, "
+        "often streaks, speckles or two colours (red with yellow or green), matt or waxy, white crisp flesh. "
+        "orange = dimpled peel, round; carrot = long and tapered root; mango = smooth oval or kidney shape, "
+        "green-yellow-red skin; guava = round green-yellow with rough skin, pink or white inside; "
+        "spinach = flat dark green leaves. Use 'other' with the real name for any food not in the key list "
+        "(for example pear, peach, lemon, pomegranate, onion, potato) instead of the nearest known key. "
+        "Give a lower confidence when the photo is blurry, dark or the item is far away."
     )
     data, source = _call(cfg, [_jpeg_part(img, 1024), {"text": prompt}], timeout=40, with_source=True)
     if isinstance(data, list):
@@ -236,8 +300,13 @@ def detect_foods(cfg, img: Image.Image, known: list[str], max_items=12):
         if not isinstance(it, dict):
             continue
         food = str(it.get("food") or "").lower().strip()
-        food = food if food in known else None
         label = str(it.get("label") or food or "Food").strip()[:40]
+        if food not in known:
+            # the model sometimes answers "other" or its own word for a food we track ("baby spinach", "palak"):
+            # use the last word of the label ("red apple" -> apple, but "pineapple" or "custard apple" stay other)
+            words = re.findall(r"[a-z]+", label.lower())
+            head = KEY_WORDS.get(words[-1]) if words else None
+            food = head if head in known and not (len(words) > 1 and words[-2] in NOT_THE_FRUIT) else None
         status = it.get("status") if it.get("status") in ("fresh", "soon", "spoiled") else "fresh"
         try:
             conf = max(0.0, min(float(it.get("confidence") or 0), 100.0))

@@ -322,6 +322,27 @@ def _status_from(p_rot):
     return "spoiled" if p_rot >= 0.6 else ("soon" if p_rot >= 0.25 else "fresh")
 
 
+CROSS_CHECK = {"apple", "orange"}  # detector classes that look-alikes (tomato, carrot) get pushed into
+
+
+def _tomato_red(crop: Image.Image) -> bool:
+    """Glossy, deep, evenly saturated red: what tomatoes look like (apples are duller, streaked or two-tone)."""
+    arr = np.asarray(crop.convert("RGB").resize((64, 64)), dtype=np.float32) / 255
+    h, s, v = _hsv(arr)
+    col = (s > 0.35) & (v > 0.3)
+    if col.mean() < 0.15:
+        return False
+    hue = np.where(h[col] > 180, h[col] - 360, h[col])  # red wraps round 0 degrees
+    return bool(float(np.median(s[col])) > 0.82 and -22 < float(np.median(hue)) < 10)
+
+
+def _colour_status(crop: Image.Image) -> str:
+    try:
+        return colour_guess(crop)["status"]
+    except NotRecognised:
+        return "fresh"
+
+
 def local_multi(img: Image.Image, cfg):
     """No online AI: the Hugging Face detector finds each item, the freshness model rates each one."""
     from . import detector
@@ -338,7 +359,20 @@ def local_multi(img: Image.Image, cfg):
             # the freshness model also knows fruit types: let it correct an unsure or untracked detector label
             if best[0] in FOODS and best[1]["mass"] >= 0.5 and (food is None or (score < 0.6 and best[0] != food)):
                 food, score = best[0], max(score, best[1]["mass"])
-        item = {"food": food, "label": FOODS[food]["name"] if food in FOODS else d["label"], "status": "fresh",
+        label = FOODS[food]["name"] if food in FOODS else d["label"]
+        # Cross-check: the detector was never trained on tomatoes or carrots, so it calls a tomato "apple" and a
+        # carrot "orange". The freshness model knows real apples and oranges well (>= 0.5 on them, < 0.2 on the
+        # look-alikes), so when it does not agree we do not show the detector's name.
+        if food in CROSS_CHECK and m and m["foods"].get(food, {}).get("mass", 0) < 0.3:
+            crop = _crop(img, d["box"])
+            if food == "apple" and _tomato_red(crop):
+                items.append({"food": "tomato", "label": FOODS["tomato"]["name"], "status": _colour_status(crop),
+                              "confidence": 55.0, "box": d["box"], "model_agrees": None})
+            else:
+                items.append({"food": None, "label": "Not sure", "status": "fresh", "confidence": 30.0,
+                              "box": d["box"], "model_agrees": None})
+            continue
+        item = {"food": food, "label": label, "status": "fresh",
                 "confidence": score * 100, "box": d["box"], "model_agrees": None}
         if food in FOODS and m and food in m["foods"]:
             p_rot = m["foods"][food]["p_rot"]
@@ -537,6 +571,8 @@ def predict(img: Image.Image, cfg) -> dict:
         if m and m["top_p"] >= 0.5:
             item = {"food": m["food"], "label": FOODS[m["food"]]["name"], "status": m["status"],
                     "confidence": m["confidence"], "box": None, "model_agrees": None}
+            if m["food"] in CROSS_CHECK and _tomato_red(img):  # the model has never seen a tomato
+                item.update(food="tomato", label=FOODS["tomato"]["name"], status=_colour_status(img), confidence=55.0)
             return {"items": [item], "provider": "model", "heatmap": occlusion_heatmap(img, m["x"], m["target"], grid=5),
                     "note": "Our AI helper is busy, so this was a quick check of one item only."}
     if cfg.get("HF_TOKEN") and cfg.get("HF_MODEL_ID"):

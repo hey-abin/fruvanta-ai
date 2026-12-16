@@ -201,11 +201,33 @@ def test_ai_fallback_chain(monkeypatch):
     cfg = {"GEMINI_API_KEY": "k", "GEMINI_MODEL": "gemini-3.5-flash-lite", "GEMINI_FALLBACK_MODELS": "gemini-3.5-flash",
            "HF_TOKEN": "hf"}
     assert gemini._call(cfg, [{"text": "hi"}], with_source=True) == ({"ok": True}, "secondary")
-    assert len(calls) == 3
+    assert len(calls) == 4  # lite: no quota; flash: busy, asked once more; then the secondary model
     calls.clear()
     assert gemini._call(cfg, [{"text": "hi"}]) == {"ok": True}
-    assert len(calls) == 1  # both Gemini models are paused after failing
+    # the model without quota is paused; the busy one is not (overload comes and goes), so it is asked again
+    assert sum("lite" in c for c in calls) == 0 and sum("3.5-flash:" in c for c in calls) == 2
     gemini._down.clear()
+
+
+def test_gemini_race_skips_busy_model(monkeypatch):
+    """One Gemini model overloaded (503) must not send the scan to the built-in check: another model answers."""
+    from app.services import gemini
+
+    gemini._down.clear()
+
+    class Resp:
+        def __init__(self, code, body):
+            self.status_code, self._b = code, body
+
+        def json(self):
+            return self._b
+
+    ok = {"candidates": [{"content": {"parts": [{"text": '{"items": []}'}]}}]}
+    monkeypatch.setattr(gemini.requests, "post", lambda url, **kw: Resp(503, {}) if "3.5-flash-lite" in url else Resp(200, ok))
+    cfg = {"GEMINI_API_KEY": "k", "GEMINI_MODEL": "gemini-3.5-flash-lite", "GEMINI_FALLBACK_MODELS": "gemini-3.1-flash-lite"}
+    data, source = gemini._call(cfg, [{"text": "hi"}], with_source=True)
+    assert data == {"items": []} and source == "gemini"
+    assert not gemini._down  # nothing paused
 
 
 def test_model_only_when_ai_down(tmp_path, monkeypatch):
@@ -232,6 +254,22 @@ def test_offline_multi_item_when_all_ai_down(monkeypatch):
     assert r["provider"] == "detector+model" and r["note"]
     assert len(r["items"]) >= 3 and any(it["food"] == "apple" for it in r["items"])
     assert all(it["box"] for it in r["items"])
+
+
+
+def test_built_in_check_does_not_call_tomatoes_apples(monkeypatch):
+    """The detector has no tomato class and says "apple"; the freshness model's cross-check must catch it."""
+    from app.services import detector, freshness, gemini
+
+    if not (freshness.onnx_available({}) and detector.available({})):
+        pytest.skip("models/*.onnx not present")
+    monkeypatch.setattr(gemini, "detect_foods", lambda *a, **k: None)
+    for name, want, wrong in (("tomato.jpg", "tomato", "apple"), ("apple.jpg", "apple", "tomato")):
+        img = Image.open(IMAGES / name).convert("RGB")
+        foods = [it["food"] for it in freshness.predict(img, {"GEMINI_API_KEY": "x"})["items"]]
+        assert want in foods and wrong not in foods, (name, foods)
+    with pytest.raises(freshness.NotRecognised):  # a carrot is not shown as "orange"
+        freshness.predict(Image.open(IMAGES / "carrot.jpg").convert("RGB"), {"GEMINI_API_KEY": "x"})
 
 
 FAKE_INFO = None

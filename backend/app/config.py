@@ -41,7 +41,10 @@ class Config:
     HF_MODEL_ID = env("HF_MODEL_ID", "")
     GEMINI_API_KEY = env("GEMINI_API_KEY", "")
     GEMINI_MODEL = env("GEMINI_MODEL", "gemini-3.5-flash-lite")
-    GEMINI_FALLBACK_MODELS = env("GEMINI_FALLBACK_MODELS", "gemini-3.5-flash,gemini-flash-latest")
+    GEMINI_FALLBACK_MODELS = env("GEMINI_FALLBACK_MODELS", "gemini-3.1-flash-lite,gemini-3.5-flash")
+    # always tried after the list above, so an older GEMINI_FALLBACK_MODELS on the server still gets them
+    GEMINI_EXTRA_MODELS = env("GEMINI_EXTRA_MODELS", "gemini-3.1-flash-lite,gemini-flash-lite-latest,gemini-flash-latest")
+    GEMINI_DEADLINE_S = env("GEMINI_DEADLINE_S", "38")
     # secondary AI when Gemini is out of credits or down: any OpenAI-compatible chat API with vision
     VISION_FALLBACK_URL = env("VISION_FALLBACK_URL", "https://router.huggingface.co/v1/chat/completions")
     VISION_FALLBACK_KEY = env("VISION_FALLBACK_KEY", "")   # default: HF_TOKEN

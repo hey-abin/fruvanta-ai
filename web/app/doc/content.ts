@@ -281,7 +281,11 @@ export const MODULES: Module[] = [
         algo: "Freshness per box",
         kind: "ai",
         idea: "Each box goes through the ConvNeXt classifier (module 3).",
-        steps: [{ t: "Days left and storage come from the shelf-life table here (these models don't give them)." }],
+        steps: [
+          { t: "Cross-check: the detector never learned tomatoes or carrots. If it says apple or orange but the CNN is under 30 % sure, the name is not shown." },
+          { t: "Glossy, deep, even red → tomato (low confidence); anything else → 'Not sure'." },
+          { t: "Days left and storage come from the shelf-life table here (these models don't give them)." },
+        ],
         by: "ConvNeXt-Tiny",
       },
     ],
@@ -302,7 +306,7 @@ export const MODULES: Module[] = [
         kind: "step",
         idea: "Try each helper in order; use the first good answer.",
         steps: [
-          { t: "Gemini main model → a second Gemini model." },
+          { t: "Gemini models in a staggered race: the next one starts after a few seconds (or at once if one fails); the first good answer wins." },
           { t: "→ another online vision AI (Hugging Face)." },
           { t: "→ our own YOLO + ConvNeXt on the server (module 4)." },
         ],
@@ -312,7 +316,10 @@ export const MODULES: Module[] = [
         algo: "Circuit breaker",
         kind: "step",
         idea: "Don't keep calling a service that is failing.",
-        steps: [{ t: "'Out of credits', 'rate limited' or 'overloaded' → skip that service for a few minutes." }],
+        steps: [
+          { t: "'Out of credits' or 'rate limited' → skip that service for a few minutes." },
+          { t: "'Overloaded' → ask once more, then move on (never paused: overload comes and goes)." },
+        ],
         by: "Python",
       },
     ],
