@@ -2,7 +2,7 @@
 General information only, never personal medical advice."""
 from flask import Blueprint, abort, current_app, g, jsonify, request
 
-from ..knowledge import FOODS, KNOWN_MEDICINES, find_interaction
+from ..knowledge import BRANDS, FOODS, KNOWN_MEDICINES, find_interaction
 from ..models import Medicine, Scan, db
 import threading
 
@@ -160,9 +160,16 @@ def suggest():
     q = (request.args.get("q") or "").strip().lower()
     if len(q) < 2:
         return jsonify(suggestions=[])
-    starts = [m for m in KNOWN_MEDICINES if m.lower().startswith(q)]
-    contains = [m for m in KNOWN_MEDICINES if q in m.lower() and m not in starts]
+    names = KNOWN_MEDICINES + list(BRANDS)
+    starts = [m for m in names if m.lower().startswith(q)]
+    contains = [m for m in names if q in m.lower() and m not in starts]
     return jsonify(suggestions=(starts + contains)[:5])
+
+
+class _Typed:
+    """A typed (not saved) medicine with its AI analysis, shaped like Medicine for medinfo.food_notes."""
+    def __init__(self, name, info):
+        self.name, self.info = name, info
 
 
 @bp.post("/interactions/check")
@@ -175,18 +182,29 @@ def check():
         if s and s.user_id == g.user.id and s.food:
             food = s.food
     medicine = (data.get("medicine") or "").strip()
-    if food not in FOODS:
+    food = food.strip()[:40]
+    if not food:
         abort(400, "Pick a food first.")
     if not medicine:
         abort(400, "Type a medicine name.")
+    medicine = medicine[:80]
     result = find_interaction(food, medicine)
     if result["state"] != "interaction":
         saved = Medicine.query.filter(Medicine.user_id == g.user.id, db.func.lower(Medicine.name) == medicine.lower()).first()
+        if not (saved and saved.info) and current_app.config.get("GEMINI_API_KEY"):
+            # not one of our checked rules: let the AI read it (any brand or generic) with the official label
+            try:
+                info = medinfo.analyse(current_app.config, text=medicine)
+                saved = _Typed(medicine, info) if info.get("explained_by_ai") else None
+            except ValueError:
+                saved = None  # AI busy or not a medicine: keep the checked-rules answer
         note = next(iter(medinfo.food_notes(food, [saved])), None) if saved and saved.info else None
         if note and note["verdict"] in ("avoid", "limit"):
-            result = {"state": "interaction", "food": FOODS[food]["name"], "medicine": saved.name, "effect": note["why"],
+            result = {"state": "interaction", "food": result["food"], "medicine": saved.name, "effect": note["why"],
                       "caution": "Avoid it while taking this medicine." if note["verdict"] == "avoid" else "Keep the amount small and steady.",
                       "source": "Official drug label, explained by AI" if note["source"] == "ai" else note["source"]}
         elif note:
-            result = {"state": "none", "food": FOODS[food]["name"], "medicine": saved.name}
+            result = {"state": "none", "food": result["food"], "medicine": saved.name}
+        elif saved and saved.info and result["state"] == "unknown":
+            result = {"state": "none", "food": result["food"], "medicine": saved.name}
     return jsonify(result=result, disclaimer=DISCLAIMER)

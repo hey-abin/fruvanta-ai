@@ -183,6 +183,41 @@ KNOWN_MEDICINES = [
     "Spiriva (Tiotropium)", "Ciprofloxacin", "Telmisartan", "Glimepiride", "Pantoprazole",
 ]
 
+# Common brand names (mostly sold in India) -> what is inside. Used for typing suggestions and so the
+# checked food rules below also catch a brand ("Allegra" is fexofenadine). Any other name goes to the AI reader.
+BRANDS = {
+    "Dolo 650": "Paracetamol", "Crocin": "Paracetamol", "Crocin Advance": "Paracetamol", "Calpol": "Paracetamol",
+    "Pacimol": "Paracetamol", "Metacin": "Paracetamol", "Panadol": "Paracetamol", "Tylenol": "Paracetamol",
+    "Zee Cold": "Paracetamol + Phenylephrine + Chlorphenamine",
+    "Sinarest": "Paracetamol + Phenylephrine + Chlorphenamine",
+    "D Cold Total": "Paracetamol + Phenylephrine + Chlorphenamine",
+    "Vicks Action 500": "Paracetamol + Phenylephrine + Caffeine",
+    "Saridon": "Paracetamol + Propyphenazone + Caffeine",
+    "Combiflam": "Ibuprofen + Paracetamol", "Brufen": "Ibuprofen", "Advil": "Ibuprofen",
+    "Disprin": "Aspirin", "Ecosprin": "Aspirin",
+    "Pan 40": "Pantoprazole", "Pantocid": "Pantoprazole", "Omez": "Omeprazole",
+    "Allegra": "Fexofenadine", "Cetzine": "Cetirizine", "Okacet": "Cetirizine", "Zyrtec": "Cetirizine",
+    "Montair LC": "Montelukast + Levocetirizine", "Azithral": "Azithromycin", "Azee": "Azithromycin",
+    "Augmentin": "Amoxicillin + Clavulanic Acid", "Mox": "Amoxicillin", "Ciplox": "Ciprofloxacin",
+    "Glycomet": "Metformin", "Thyronorm": "Levothyroxine", "Eltroxin": "Levothyroxine",
+    "Amlong": "Amlodipine", "Amlokind": "Amlodipine", "Atorva": "Atorvastatin", "Storvas": "Atorvastatin",
+    "Lipitor": "Atorvastatin", "Telma": "Telmisartan", "Losar": "Losartan", "Aldactone": "Spironolactone",
+    "Lasix": "Furosemide", "Meftal Spas": "Mefenamic Acid + Dicyclomine", "Ondem": "Ondansetron",
+    "Avil": "Pheniramine",
+}
+
+
+def resolve_brand(name: str) -> str | None:
+    """'dolo 650', 'Dolo-650 tablet', 'crocin advance' -> generic, else None."""
+    n = " ".join(name.lower().replace("-", " ").split())
+    best = None
+    for brand, generic in BRANDS.items():
+        b = brand.lower()
+        if (n == b or n.startswith(b + " ")) and (best is None or len(b) > len(best[0])):
+            best = (b, generic)
+    return best[1] if best else None
+
+
 # food keys that count as "leafy greens" or "high potassium" etc.
 _POTASSIUM_FOODS = {"banana", "tomato", "orange", "spinach", "guava"}
 _JUICE_FOODS = {"orange", "apple"}
@@ -219,6 +254,9 @@ INTERACTIONS = [
 def find_interaction(food_key, medicine):
     """Return dict(state=interaction|none|unknown, ...)."""
     med = medicine.strip().lower()
+    brand_of = resolve_brand(medicine)
+    if brand_of:  # a brand: match the rules on what is inside it
+        med = brand_of.lower()
     def matches(m):
         m = m.lower()
         # exact, typed with a dose ("metformin 500 mg"), or a long enough start of the name ("spirono")

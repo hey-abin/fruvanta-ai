@@ -41,6 +41,9 @@ def identify(cfg, img: Image.Image | None = None, text: str = "") -> dict | None
         '"strength": string or null, "form": "tablet"|"capsule"|"syrup"|"injection"|"cream"|"drops"|"inhaler"|"other"|null, '
         '"clues": [short quotes of the text or features you used], "confidence": 0-100}. '
         'Set found=false if this is not a medicine or you cannot tell which one it is.'
+        + (' Only a name was typed: answer only if it is a real medicine you know (a brand or a generic, small '
+           'spelling mistakes are fine). Never guess what is inside from how the name sounds - if you do not know '
+           'this exact product, set found=false.' if img is None else '')
     )
     parts = [{"text": prompt}]
     if img is not None:

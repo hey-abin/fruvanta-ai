@@ -77,6 +77,30 @@ def test_interactions(client):
     assert client.post("/api/interactions/check", json={"food": "spinach", "medicine": "warfarin"}).json["result"]["state"] == "interaction"
 
 
+def test_common_brands(client, monkeypatch):
+    """Dolo 650, Crocin, Zee Cold... are suggested and checked like what is inside them."""
+    sug = lambda q: client.get(f"/api/medicines/suggest?q={q}").json["suggestions"]
+    assert "Dolo 650" in sug("dolo") and "Crocin" in sug("croc") and "Zee Cold" in sug("zee")
+    chk = lambda f, m: client.post("/api/interactions/check", json={"food": f, "medicine": m}).json["result"]
+    assert chk("banana", "Dolo 650")["state"] == "none"
+    assert chk("banana", "Dolo-650 tablet")["state"] == "none"
+    assert chk("banana", "Combiflam")["state"] == "none"
+    assert chk("orange", "Allegra 120")["state"] == "interaction"  # fexofenadine rule, via the brand
+    assert chk("banana", "Telma 40")["state"] == "interaction"
+    assert chk("papaya", "Crocin")["state"] == "none"  # any scanned food, not only our 9
+
+    # a brand we do not list goes to the AI reader (with the official label)
+    from app.services import medinfo
+    client.application.config["GEMINI_API_KEY"] = "test"
+    info = {"generic": "Montelukast + Levocetirizine", "explained_by_ai": True, "other_foods": [],
+            "foods": {"banana": {"verdict": "limit", "why": "Example reason.", "source": "ai"}}}
+    monkeypatch.setattr(medinfo, "analyse", lambda cfg, img=None, text="": info)
+    r = chk("banana", "Montair LC")
+    assert r["state"] == "interaction" and r["effect"] == "Example reason."
+    monkeypatch.setattr(medinfo, "analyse", lambda cfg, img=None, text="": (_ for _ in ()).throw(ValueError("not_found")))
+    assert chk("banana", "Xyzomed")["state"] == "unknown"
+
+
 def test_food_lifecycle_and_reports(client):
     items = client.get("/api/foods").json["items"]
     tomato = next(i for i in items if i["food"] == "tomato")
