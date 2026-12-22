@@ -103,7 +103,7 @@ def create_scan():
     except NotRecognised as e:
         current_app.logger.info("not recognised: %s", e)
         return jsonify(error="not_recognised",
-                       message="Couldn't find any food in this photo. Try again in better light with the food in clear view."), 422
+                       message="No food found in this photo. We only check food, not people, animals or other things. If this is food, try again in better light with the food in clear view."), 422
     items = [{**it, "box": list(it["box"]) if it.get("box") else None, "outcome": ""} for it in result["items"]]
     tracked = [it for it in items if is_food(it.get("food"))]
     primary = min(tracked, key=lambda it: STATUS_RANK[it["status"]])  # most urgent item headlines the scan

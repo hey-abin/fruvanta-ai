@@ -406,3 +406,33 @@ def test_ai_expiry_and_storage_from_scan(client, monkeypatch):
     client.post(f"/api/scans/{scan['id']}/save", json={"all": True})
     left = {it["food"]: it["days_left"] for it in client.get("/api/foods").json["items"]}
     assert left["banana"] == 1 and left["apple"] == 6
+
+
+def test_people_animals_and_objects_are_not_food(client, monkeypatch, tmp_path):
+    """A photo of a person, pet, flower or object must never come back as a fruit."""
+    from app import create_app
+    from app.services import freshness, gemini
+
+    # 1. Gemini: items in a non-food photo are dropped unless the AI is really sure (a banana held in a hand)
+    answer = {"photo": "animal", "items": [{"label": "banana", "food": "banana", "status": "fresh", "confidence": 55}]}
+    monkeypatch.setattr(gemini, "_call", lambda *a, **k: (answer, "gemini"))
+    assert gemini.detect_foods({}, Image.new("RGB", (40, 40)), ["banana"])["is_food"] is False
+    answer = {"photo": "person", "items": [{"label": "banana", "food": "banana", "status": "fresh", "confidence": 92}]}
+    assert gemini.detect_foods({}, Image.new("RGB", (40, 40)), ["banana"])["items"][0]["food"] == "banana"
+
+    # 2. no AI at all: an unknown photo is not guessed from its colours
+    with pytest.raises(freshness.NotRecognised):
+        freshness.demo_predict(Image.effect_noise((200, 200), 90).convert("RGB"))
+
+    # 3. Gemini down: the built-in models must both agree, so random colours / shapes are rejected
+    monkeypatch.setattr(gemini, "detect_foods", lambda *a, **k: None)
+    app = create_app({"SQLALCHEMY_DATABASE_URI": "sqlite://", "UPLOAD_DIR": tmp_path / "u", "SEED_DEMO": False})
+    if not freshness.onnx_available(app.config):
+        pytest.skip("built-in models not present")
+    rng = __import__("numpy").random.default_rng(1)
+    for _ in range(5):
+        img = Image.fromarray(rng.integers(0, 255, (240, 240, 3), dtype="uint8")).resize((480, 480))
+        with pytest.raises(freshness.NotRecognised):
+            freshness.predict(img, app.config)
+    r = freshness.predict(Image.open(IMAGES / "apple.jpg").convert("RGB"), app.config)  # real fruit still works
+    assert r["items"][0]["food"] == "apple"

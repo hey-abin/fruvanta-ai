@@ -145,7 +145,8 @@ def demo_predict(img: Image.Image):
     if ref:
         return {"food": ref["food"], "status": ref["status"], "confidence": ref["confidence"],
                 "heatmap": saliency_heatmap(img), "provider": "demo"}
-    return {**colour_guess(img), "heatmap": saliency_heatmap(img), "provider": "demo"}
+    # an unknown photo could be anything (a person, a pet, a toy): never guess a fruit from its colours
+    raise NotRecognised("no AI available and not one of the sample photos")
 
 
 def colour_guess(img: Image.Image):
@@ -357,21 +358,29 @@ def local_multi(img: Image.Image, cfg):
         if m:
             best = max(m["foods"].items(), key=lambda kv: kv[1]["mass"])
             # the freshness model also knows fruit types: let it correct an unsure or untracked detector label
-            if best[0] in FOODS and best[1]["mass"] >= 0.5 and (food is None or (score < 0.6 and best[0] != food)):
+            # (renaming a box the detector called something else needs a sure answer: a tennis ball is 0.68 "guava")
+            if best[0] in FOODS and best[1]["mass"] >= (RENAME if food is None else 0.5) and (
+                    food is None or (score < 0.6 and best[0] != food)):
                 food, score = best[0], max(score, best[1]["mass"])
-        label = FOODS[food]["name"] if food in FOODS else d["label"]
+        if food not in FOODS:
+            # the detector only knows produce, so it calls a hand "peach" or a ball "watermelon":
+            # a label the freshness model cannot confirm is never shown
+            continue
+        label = FOODS[food]["name"]
         # Cross-check: the detector was never trained on tomatoes or carrots, so it calls a tomato "apple" and a
         # carrot "orange". The freshness model knows real apples and oranges well (>= 0.5 on them, < 0.2 on the
         # look-alikes), so when it does not agree we do not show the detector's name.
         if food in CROSS_CHECK and m and m["foods"].get(food, {}).get("mass", 0) < 0.3:
             crop = _crop(img, d["box"])
-            if food == "apple" and _tomato_red(crop):
+            if food == "apple" and score >= 0.85 and _tomato_red(crop):
                 items.append({"food": "tomato", "label": FOODS["tomato"]["name"], "status": _colour_status(crop),
                               "confidence": 55.0, "box": d["box"], "model_agrees": None})
             else:
                 items.append({"food": None, "label": "Not sure", "status": "fresh", "confidence": 30.0,
                               "box": d["box"], "model_agrees": None})
             continue
+        if not (m and m["foods"].get(food, {}).get("mass", 0) >= AGREE):
+            continue  # the second model does not see this fruit either (an owl is not a banana)
         item = {"food": food, "label": label, "status": "fresh",
                 "confidence": score * 100, "box": d["box"], "model_agrees": None}
         if food in FOODS and m and food in m["foods"]:
@@ -383,6 +392,11 @@ def local_multi(img: Image.Image, cfg):
     if not any(it["food"] in FOODS for it in items):
         return None
     return _order(items)
+
+
+AGREE = 0.4  # freshness-model share a detector box needs (real fruit: 0.5-0.9; animals, hands, flowers: < 0.31)
+RENAME = 0.72  # to rename a detector box (real guavas 0.74-0.87)
+SINGLE = 0.7  # whole-photo certainty for the one-item fallback (fruit photos 0.74-0.86; a tennis ball 0.68)
 
 
 def occlusion_heatmap(img: Image.Image, x: np.ndarray, target: int, grid=7) -> Image.Image:
@@ -569,7 +583,7 @@ def predict(img: Image.Image, cfg) -> dict:
                     "note": "Our main AI helper is busy, so this was a quick check on our own server. It knows fewer foods."}
     if has_model:
         m = onnx_predict(img, cfg)
-        if m and m["top_p"] >= 0.5:
+        if m and m["top_p"] >= SINGLE and m["foods"][m["food"]]["mass"] >= SINGLE:
             item = {"food": m["food"], "label": FOODS[m["food"]]["name"], "status": m["status"],
                     "confidence": m["confidence"], "box": None, "model_agrees": None}
             if m["food"] in CROSS_CHECK and _tomato_red(img):  # the model has never seen a tomato

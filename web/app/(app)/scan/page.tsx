@@ -68,8 +68,11 @@ export default function ScanPage() {
           </div>
           <div className="mt-4 text-center">
             <StatusBadge status="unknown" />
-            <h2 className="mt-2 font-heading text-h2 font-bold">Couldn&apos;t recognise this</h2>
-            <p className="mt-1 text-muted">Try again in better light, with one fruit on a plain background.</p>
+            <h2 className="mt-2 font-heading text-h2 font-bold">No food found in this photo</h2>
+            <p className="mt-1 text-muted">
+              We only check food. Photos of people, animals, flowers or other things are not scanned. If this is food,
+              try again in better light with the food in clear view.
+            </p>
           </div>
           <ul className="card mt-4 divide-y divide-line px-4 lg:hidden">
             {TIPS.map((t) => (

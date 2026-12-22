@@ -289,7 +289,8 @@ def detect_foods(cfg, img: Image.Image, known: list[str], max_items=12):
         "bread, eggs, milk and dairy, meat, fish, cooked dishes, leftovers, snacks or packaged food "
         f"(at most {max_items}; if there are more of the same kind in a bunch or pile, group them as one item). "
         f"Known food keys: {', '.join(known)}. "
-        'Return JSON {"items": [{"label": short English name, "food": a known key, or for any other food its simple common name in lowercase singular English (e.g. "onion", "bread", "egg", "paneer", "rice"), '
+        'First decide what the photo mainly shows. Return JSON {"photo": "food" | "person" | "animal" | "plant" | '
+        '"object" | "drawing" | "screen" | "other", "items": [{"label": short English name, "food": a known key, or for any other food its simple common name in lowercase singular English (e.g. "onion", "bread", "egg", "paneer", "rice"), '
         '"status": "fresh" | "soon" | "spoiled", "confidence": number 0-100, '
         '"box_2d": [ymin, xmin, ymax, xmax] scaled 0-1000, '
         '"days_left": whole days this item, as it looks now, stays good to eat when stored the best way '
@@ -307,7 +308,12 @@ def detect_foods(cfg, img: Image.Image, known: list[str], max_items=12):
         "green-yellow-red skin; guava = round green-yellow with rough skin, pink or white inside; "
         "spinach = flat dark green leaves. For any food not in the key list "
         "(for example pear, onion, potato, bread, egg, milk, chicken, rice, dal) give its own name, never the nearest known key. "
-        "List only food: no people, hands, plates, bowls, boxes or other objects. For packaged food read the "
+        "List only real, edible food that you can clearly see. Never list people, faces, skin, hands, hair, "
+        "animals, pets, birds, insects, toys, balls, flowers, garden plants, leaves on a tree, plates, bowls, "
+        "boxes or other objects, even when their colour or shape looks like a fruit: a person, an animal or a "
+        "flower is never food here. Wild things in nature (eggs in a bird's nest, berries or fruit still on a wild "
+        "plant, mushrooms in a forest) are not kitchen food either. A drawing, cartoon, logo or a picture on a screen is not real food. "
+        "When you are not sure something is real food, leave it out. For packaged food read the "
         "use-by date on the pack if you can see it. "
         "Give a lower confidence when the photo is blurry, dark or the item is far away."
     )
@@ -317,8 +323,16 @@ def detect_foods(cfg, img: Image.Image, known: list[str], max_items=12):
     if not isinstance(data, dict):
         return None
     items = []
+    photo = str(data.get("photo") or "food").lower().strip()
     for it in (data.get("items") or [])[:max_items]:
         if not isinstance(it, dict):
+            continue
+        try:
+            raw_conf = float(it.get("confidence") or 0)
+        except (TypeError, ValueError):
+            raw_conf = 0.0
+        # a photo of a person, pet, flower or object: only food the AI is really sure about (a banana in a hand)
+        if raw_conf and raw_conf < (70 if photo != "food" else 35):
             continue
         food = str(it.get("food") or "").lower().strip()
         label = str(it.get("label") or food or "Food").strip()[:40]
